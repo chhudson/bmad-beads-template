@@ -8,7 +8,7 @@
 #   bash scripts/bootstrap.sh --local-only     # beads never syncs, even once the code has a remote
 #   bash scripts/bootstrap.sh --template-dev   # in the template repo itself: origin may be the template
 #   bash scripts/bootstrap.sh --no-metrics     # turn off bd's anonymous usage metrics for you (bd metrics off)
-#   BMAD_VERSION=6.12.4 BD_VERSION=1.3.1 bash scripts/bootstrap.sh   # pin the pair (default: latest)
+#   BMAD_VERSION=6.12.4 BD_VERSION=1.3.1 bash scripts/bootstrap.sh   # pin the pair (default: newest BMAD 6, bd latest)
 #
 # Idempotent: safe to re-run after pulling template updates or upgrading bmad/bd. In a fresh clone
 # of a bootstrapped project it fetches the beads database instead of creating one (bd bootstrap).
@@ -20,9 +20,10 @@ KEEP_README=0
 TEMPLATE_DEV=0
 LOCAL_ONLY=0
 NO_METRICS=0
-# Unpinned by default so a new project never starts on a stale BMAD. `doctor` warns when the
-# installed pair differs from the one the bridge was last validated on.
-BMAD_VERSION="${BMAD_VERSION:-latest}"
+# The newest BMAD 6 and the newest bd by default, so a new project never starts on a stale release.
+# BMAD stays on major 6 because 7 retires the epics.md and sprint-status.yaml the bridge reads (#77).
+# `doctor` warns when the installed pair differs from the one the bridge was last validated on.
+BMAD_VERSION="${BMAD_VERSION:-6}"
 BD_VERSION="${BD_VERSION:-latest}"
 USER_NAME="${BMAD_USER_NAME:-$(git config user.name 2>/dev/null || echo "${USER:-}")}"
 while [[ $# -gt 0 ]]; do
@@ -112,13 +113,21 @@ say "BMAD Method $BMAD_VERSION (npx bmad-method install → _bmad/, .claude/skil
 # committed _bmad/ files, which leaves a dirty tree that /bmad-build's clean-tree check trips on.
 # So a clone, or a re-run, skips it unless the version would change.
 INSTALLED_BMAD="$( { sed -n '/^installation:/,/^[^ ]/s/^ *version: *//p' _bmad/_config/manifest.yaml 2>/dev/null || true; } | head -1 | tr -d "\"'")"
-WANT_BMAD="$BMAD_VERSION"
-[[ "$WANT_BMAD" == latest ]] && WANT_BMAD="$(npm view bmad-method version 2>/dev/null || true)"
+# The exact version BMAD_VERSION names (latest, 6, 6.12 or 6.12.4); npm lists a range in semver
+# order, so the last line is the newest match. Empty when npm cannot reach the registry.
+WANT_BMAD="$(npm view "bmad-method@$BMAD_VERSION" version 2>/dev/null | tail -1 | sed -E "s/.*'([^']+)'$/\1/" || true)"
+# BMAD 7 replaced the installer, retired epics.md and sprint-status.yaml, and moved configuration
+# into an interactive `bmad setup`. Its --yes also installs over a v6 project without asking, so
+# stop before it runs rather than leave a half-v6, half-v7 install.
+if [[ "${WANT_BMAD%%.*}" =~ ^[0-9]+$ ]] && (( ${WANT_BMAD%%.*} >= 7 )); then
+  echo "BMAD $WANT_BMAD is v7, which the bridge does not support yet (#77). Use BMAD 6: BMAD_VERSION=6 bash scripts/bootstrap.sh" >&2
+  exit 1
+fi
 if [[ -n "$INSTALLED_BMAD" && "$INSTALLED_BMAD" == "$WANT_BMAD" && -d .claude/skills ]]; then
   echo "BMAD $INSTALLED_BMAD already installed — installer skipped"
 else
   # --yes is non-interactive; re-running performs an update and keeps _bmad/custom/ untouched.
-  npx -y "bmad-method@$BMAD_VERSION" install --yes --directory "$ROOT" --tools claude-code --modules bmm \
+  npx -y "bmad-method@${WANT_BMAD:-$BMAD_VERSION}" install --yes --directory "$ROOT" --tools claude-code --modules bmm \
     --user-name "$USER_NAME" --output-folder _bmad-output >/dev/null
 fi
 mkdir -p _bmad-output/planning-artifacts _bmad-output/implementation-artifacts docs

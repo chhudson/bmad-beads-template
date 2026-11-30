@@ -206,8 +206,9 @@ an *export* for viewers and migration, not the source of truth; the template doe
   `epic-K` row from `done` back to `in-progress`. A dependent story already in progress keeps
   its claim; one still `ready-for-dev` drops back to `backlog` on the next sync. That is
   intended: K has open work again, but check `status` after a correct-course.
-- **Upstream drift.** Bootstrap installs `@latest` of BMAD and bd, so a new project can get a
-  pair nobody has tested. `VALIDATED` in `bmad_beads.py` names the last pair the canary passed
+- **Upstream drift.** Bootstrap installs the newest BMAD 6 and the newest bd, so a new project
+  can get a pair nobody has tested. It stays on BMAD 6 because 7 retires `epics.md` and
+  `sprint-status.yaml` (#77). `VALIDATED` in `bmad_beads.py` names the last pair the canary passed
   on; `doctor` warns on any other. The weekly `upstream canary` workflow runs `scripts/canary.py`
   against `@latest` and opens an issue on failure. Pin with `BMAD_VERSION` / `BD_VERSION` when
   a team wants the tested pair. bd 1.3 is the minimum: `claim` uses `--if-assignee`, and `sync`
