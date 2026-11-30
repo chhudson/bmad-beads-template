@@ -18,6 +18,14 @@ leading `!` in the prompt, then run `/update-template` to resolve conflicts and 
 It merges each file with the project's own changes, leaves conflicts untouched for review, and prints
 the steps below for every release it crosses. See the README section "Updating from the template".
 
+## Unreleased
+
+- Nothing to do. BMAD 7.0.0 (2026-11-30) replaced its installer and retired the `epics.md` and
+  `sprint-status.yaml` the bridge reads (#77). Since then `bootstrap.sh`, in a fresh clone or a new
+  project, stopped with `--user-name is gone`. It now installs the newest BMAD 6 and refuses 7, and
+  `task bmad:update` updates within BMAD 6. Until the bridge supports BMAD 7, install BMAD by hand
+  only as `npx bmad-method@6 install`: without `@6`, its `--yes` installs BMAD 7 over the project.
+
 ## v0.5.0
 
 - Nothing to do. `scripts/new_project.py` is new: it starts a project from the template and asks

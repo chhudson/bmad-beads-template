@@ -332,10 +332,11 @@ change (a bead can only be closed by its assignee), which the bridge now handles
 cycles, two of them on a real project with a cold agent in round two, ran in Aug 2026 on BMAD
 6.11.0 / beads 1.2.2.
 
-`bootstrap.sh` installs `@latest` of both unless you pin them
+`bootstrap.sh` installs the newest BMAD 6 and the newest bd unless you pin them
 (`BMAD_VERSION=6.12.4 BD_VERSION=1.3.1 bash scripts/bootstrap.sh`), and `doctor` warns when the
-installed pair differs from the validated one. The canary re-runs weekly in CI against
-`@latest` and opens an issue when it fails. The bridge reads only the public shapes of
+installed pair differs from the validated one. BMAD 7 (Nov 2026) retires `epics.md` and
+`sprint-status.yaml`, so bootstrap refuses it until the bridge supports it (#77). The canary
+re-runs weekly in CI against `@latest` and opens an issue when it fails. The bridge reads only the public shapes of
 `epics.md`, `sprint-status.yaml`, and `bd --json`; when either tool changes those, the canary,
 `scripts/test_bmad_beads.py` and `bmad_beads.py doctor` are where it shows first.
 

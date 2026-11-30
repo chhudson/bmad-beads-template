@@ -956,7 +956,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         fail("bd not on PATH — brew install beads | npm i -g @beads/bd")
         return 1
     check((root / ".beads" / "config.yaml").exists(), ".beads/ initialised", ".beads/ missing — run scripts/bootstrap.sh or `bd init`", fail)
-    check((root / "_bmad" / "bmm" / "config.yaml").exists(), "_bmad/ installed", "_bmad/ missing — npx bmad-method install", fail)
+    check((root / "_bmad" / "bmm" / "config.yaml").exists(), "_bmad/ installed", "_bmad/ missing — bash scripts/bootstrap.sh (or npx bmad-method@6 install)", fail)
     installed = {"BMAD": bmad_version(root) or "?", "bd": installed_bd}
     pair = " / ".join(f"{k} {v}" for k, v in installed.items())
     want = " / ".join(f"{k} {v}" for k, v in VALIDATED.items())

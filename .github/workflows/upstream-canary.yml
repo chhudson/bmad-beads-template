@@ -4,8 +4,9 @@
 # own sprint_plan.py writing sprint-status.yaml. A scheduled failure opens (or comments on)
 # one issue.
 #
-# Also runs on PRs that touch what it exercises, and by hand with a chosen pair
-# (Actions → upstream canary → Run workflow). Not a required check.
+# Also runs on PRs that touch what it exercises, against the BMAD that bootstrap.sh installs by
+# default (BMAD 6 while #77 is open), and by hand with a chosen pair (Actions → upstream canary →
+# Run workflow). Not a required check.
 #
 # In a project made from the template, the weekly run is opt-in, so a client repo doesn't start
 # filing issues against itself: set the repository variable UPSTREAM_CANARY to `on`
@@ -41,7 +42,8 @@ jobs:
       contents: read
       issues: write
     env:
-      BMAD_VERSION: ${{ inputs.bmad_version || 'latest' }}
+      # Empty on a PR, so bootstrap.sh's own default applies and the PR tests what it ships.
+      BMAD_VERSION: ${{ inputs.bmad_version || (github.event_name == 'schedule' && 'latest' || '') }}
       BD_VERSION: ${{ inputs.bd_version || 'latest' }}
       PROJECT: ${{ github.workspace }}/../canary-project
       # bd's anonymous usage metrics (SECURITY.md): nothing a throwaway runner should send.
@@ -66,7 +68,7 @@ jobs:
           find .beads -mindepth 1 -maxdepth 1 ! -name formulas -exec rm -rf {} +
           git init -q
           git remote add origin https://example.invalid/canary.git
-      - name: Bootstrap (BMAD ${{ env.BMAD_VERSION }}, bd ${{ env.BD_VERSION }})
+      - name: Bootstrap (BMAD ${{ env.BMAD_VERSION || 'default' }}, bd ${{ env.BD_VERSION }})
         run: cd "$PROJECT" && bash scripts/bootstrap.sh --prefix canary --local-only
       - name: Canary
         run: cd "$PROJECT" && uv run scripts/canary.py
