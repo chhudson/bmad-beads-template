@@ -146,9 +146,10 @@ test("claims: a claim killed part way leaves one holder or none, and no lock tha
 
   for (const delay of [0, 0.25, 0.5, 0.75, 0.9].map((f) => Math.round(f * took))) {
     const child = spawnLanes(victim.dir, w.env, ["claim", T.badge, "--ttl", "2"]);
+    const closed = new Promise((resolve) => child.once("close", resolve)); // before the kill: it may finish first
     await sleep(delay);
     child.kill("SIGKILL");
-    await new Promise((resolve) => child.once("close", resolve));
+    await closed;
 
     const status = expectOk(await other.lanes("status"), "status");
     const holders = live(status).filter((c) => c.ticket === T.badge);

@@ -4,8 +4,8 @@
  * throwaway: the remote is a bare repository, which enforces `--force-with-lease` the way
  * GitHub did in spike 1, and nothing reaches a forge (LANES_HOST=none).
  *
- * Git runs with its own config (no system or user config, no signing, no hooks), so the
- * developer's setup cannot change a result. Set LANES_TEST_KEEP=1 to keep a world for a look
+ * Git runs with its own config (no system or user config, no signing, no hooks, no automatic
+ * gc, which a push can start in the background), so the developer's setup cannot change a result. Set LANES_TEST_KEEP=1 to keep a world for a look
  * after the test.
  */
 
@@ -35,6 +35,12 @@ const GITCONFIG = `[user]
 \tdetachedHead = false
 [merge]
 \tconflictStyle = merge
+[gc]
+\tauto = 0
+[receive]
+\tautogc = false
+[maintenance]
+\tauto = false
 `;
 
 const AGENT_SCRIPT = fileURLToPath(new URL("./agent.ts", import.meta.url));
@@ -168,11 +174,11 @@ export class Agent {
   readonly failures: LanesResult[] = [];
   private readonly exited: Promise<void>;
 
-  private constructor(lane: Checkout, child: ChildProcess, claim: ClaimOutput, lines: AsyncIterator<string>) {
+  private constructor(lane: Checkout, child: ChildProcess, exited: Promise<void>, claim: ClaimOutput, lines: AsyncIterator<string>) {
     this.lane = lane;
     this.child = child;
     this.claim = claim;
-    this.exited = new Promise((resolve) => child.once("close", () => resolve()));
+    this.exited = exited;
     void (async () => {
       for (;;) {
         const next = await lines.next();
@@ -189,13 +195,14 @@ export class Agent {
       env: { ...lane.world.env, LANES_CMD: JSON.stringify(lanesCommand()) },
       stdio: ["ignore", "pipe", "inherit"],
     });
+    const exited = new Promise<void>((resolve) => child.once("close", () => resolve()));
     if (!child.stdout) throw new Error("agent has no stdout");
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const first = await lines.next();
     if (first.done) throw new Error(`agent in ${lane.name} exited before claiming`);
     const line = JSON.parse(first.value) as AgentLine;
     const claim = expectOk(line.result, "claim");
-    return new Agent(lane, child, claim, lines);
+    return new Agent(lane, child, exited, claim, lines);
   }
 
   /** SIGKILL: the process gets no chance to release its claim. */
@@ -360,7 +367,7 @@ export class World {
       console.log(`kept test world: ${this.root}`);
       return;
     }
-    await rm(this.root, { recursive: true, force: true });
+    await rm(this.root, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 }
 
