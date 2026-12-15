@@ -42,7 +42,7 @@ if (wt && (await ageMs(renewedMark(wt))) >= EVERY_MS) {
         const out = {
           hookSpecificOutput: {
             hookEventName: "PostToolUse",
-            additionalContext: `bmad-lanes: this lane's claim is gone: ${String(reply.json["message"] ?? "another lane holds the ticket now")}. Stop work on that ticket, and do not land it.`,
+            additionalContext: "bmad-lanes: this lane's claim is gone: another lane holds the ticket now, or it was released. Stop work on that ticket, and do not land it.",
           },
         };
         process.stdout.write(`${JSON.stringify(out)}\n`);

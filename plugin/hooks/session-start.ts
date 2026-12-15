@@ -1,20 +1,23 @@
 /**
  * SessionStart: in a bmad-lanes project, renew this lane's claim and tell Claude where it stands:
  * the ticket it holds, or that it holds none, or that another lane took it over. Its plain stdout
- * is added to Claude's context. Outside a bmad-lanes project it prints nothing.
+ * is added to Claude's context. Outside a bmad-lanes project it prints nothing. Only claim fields
+ * that pass `checked` are quoted; every other line is fixed text.
  */
 
 import { writeFile } from "node:fs/promises";
-import { claimOf, lanes, lanesWorktree, readInput, renewedMark } from "./lib.ts";
+import { checked, lanes, lanesWorktree, readInput, renewedMark } from "./lib.ts";
 
 const input = await readInput();
 const wt = await lanesWorktree(input.cwd ?? process.cwd());
 if (wt) {
   const reply = await lanes(wt.top, ["heartbeat"], 25_000);
-  const claim = claimOf(reply);
+  const claim = checked(reply);
   const reason = reply.json?.["reason"];
   const lines: string[] = [];
-  if (reply.code === 0 && claim) {
+  if (reply.code === 0 && reply.json?.["claim"] && !claim) {
+    lines.push("bmad-lanes: this worktree holds a claim whose fields are not shaped as lanes writes them, so they are not repeated here. Run `.lanes/lanes status`, and check the claim before building.");
+  } else if (reply.code === 0 && claim) {
     await writeFile(renewedMark(wt), new Date().toISOString()).catch(() => undefined);
     const until = claim.state === "landing" ? "its pull request waits for review" : `the claim runs to ${claim.expires ?? "?"}`;
     lines.push(
@@ -32,12 +35,11 @@ if (wt) {
     );
   } else if (reason === "lost") {
     lines.push(
-      `bmad-lanes: this worktree's claim is gone: ${String(reply.json?.["message"] ?? "another lane holds the ticket now")}.`,
+      "bmad-lanes: this worktree's claim is gone: another lane holds the ticket now, or it was released.",
       "Stop work on that ticket, and do not land it. `.lanes/lanes ready` lists tickets you can start.",
     );
   } else {
-    const why = typeof reply.json?.["message"] === "string" ? reply.json["message"] : "no answer from .lanes/lanes";
-    lines.push(`bmad-lanes: could not check this lane's claim (${why}). Run \`.lanes/lanes status\` before building.`);
+    lines.push("bmad-lanes: could not check this lane's claim. Run `.lanes/lanes status` before building.");
   }
   process.stdout.write(`${lines.join("\n")}\n`);
 }

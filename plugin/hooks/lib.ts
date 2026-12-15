@@ -6,14 +6,21 @@
  * A hook never runs a file from the checkout. A plugin hook runs in every session, in any
  * repository, so a repository carrying its own `.lanes/lanes` would choose what runs. The hook reads
  * the pinned version from `.lanes/installed.json`, as data, and runs that release of bmad-lanes
- * through npx from a folder outside the checkout, where a planted `.npmrc` cannot pick npm's
- * registry either; then it changes into the worktree. LANES_CMD, a path or a JSON array the user
+ * through npx from a folder of the user's own (`~/.cache/bmad-lanes/npx`, mode 0700, holding a
+ * package.json so npm looks for no project above it), where no planted `.npmrc` can pick npm's
+ * registry; then it changes into the worktree. Not the temp folder: on Linux that is a shared
+ * `/tmp` any account can write to.
+ *
+ * Whatever a claim says came from the shared remote, which anyone with push access writes. So a
+ * claim's fields reach Claude only when they match the shapes lanes writes (`checked`), and
+ * messages from lanes never do. LANES_CMD, a path or a JSON array the user
  * sets, replaces all that, as it does for the acceptance suite.
  */
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 export interface HookInput {
@@ -79,8 +86,25 @@ function pinnedVersion(top: string): string | undefined {
   }
 }
 
+/** The user's own folder to run npx from, or undefined if it is not theirs alone. */
+async function npxHome(): Promise<string | undefined> {
+  const cache = process.env["XDG_CACHE_HOME"] || join(homedir(), ".cache");
+  const dir = join(cache, "bmad-lanes", "npx");
+  try {
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    const st = await stat(dir);
+    if (typeof process.getuid === "function" && st.uid !== process.getuid()) return undefined;
+    if ((st.mode & 0o077) !== 0) return undefined;
+    const pkg = join(dir, "package.json");
+    if (!existsSync(pkg)) await writeFile(pkg, '{ "private": true, "description": "bmad-lanes hooks run npx from here" }\n', { mode: 0o600 });
+    return dir;
+  } catch {
+    return undefined;
+  }
+}
+
 /** How to run lanes for the worktree at `top`: a command and the folder to run it from. */
-function lanesCommand(top: string): { cmd: string[]; cwd: string } | undefined {
+async function lanesCommand(top: string): Promise<{ cmd: string[]; cwd: string } | undefined> {
   const raw = process.env["LANES_CMD"]?.trim();
   if (raw) {
     if (!raw.startsWith("[")) return { cmd: [raw], cwd: top };
@@ -93,10 +117,11 @@ function lanesCommand(top: string): { cmd: string[]; cwd: string } | undefined {
     return undefined;
   }
   const version = pinnedVersion(top);
-  if (!version) return undefined;
+  const home = version ? await npxHome() : undefined;
+  if (!version || !home) return undefined;
   return {
     cmd: ["npx", "--yes", `--package=bmad-lanes@${version}`, "--", "sh", "-c", 'cd "$1" && shift && exec lanes "$@"', "sh", top],
-    cwd: tmpdir(),
+    cwd: home,
   };
 }
 
@@ -107,7 +132,7 @@ export interface LanesReply {
 
 /** Runs `lanes <args>` in the worktree. A reply that is not one JSON object comes back as `json: undefined`. */
 export async function lanes(top: string, args: string[], timeoutMs: number): Promise<LanesReply> {
-  const how = lanesCommand(top);
+  const how = await lanesCommand(top);
   if (!how) return { code: null, json: undefined };
   const [cmd, ...pre] = how.cmd as [string, ...string[]];
   const r = await run(cmd, [...pre, ...args], how.cwd, timeoutMs);
@@ -130,9 +155,28 @@ export interface ClaimView {
   human: boolean;
 }
 
-export function claimOf(reply: LanesReply): ClaimView | undefined {
+const SHAPES: Record<keyof Omit<ClaimView, "human" | "expires">, RegExp> = {
+  initiative: /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/,
+  ticket: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/,
+  lane: /^[A-Za-z0-9._-]{1,64}@[A-Za-z0-9._-]{1,64}\/[A-Za-z0-9._-]{1,64}$/,
+  state: /^(held|landing|expired|landed)$/,
+  branch: /^[A-Za-z0-9][A-Za-z0-9._\/-]{0,199}$/,
+};
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
+
+/**
+ * The claim in a heartbeat reply, only when every field has the shape lanes writes. Claims come
+ * from the shared remote, so a field shaped otherwise may be text meant for Claude.
+ */
+export function checked(reply: LanesReply): ClaimView | undefined {
   const c = reply.json?.["claim"];
-  return typeof c === "object" && c !== null ? (c as ClaimView) : undefined;
+  if (typeof c !== "object" || c === null) return undefined;
+  const o = c as Record<string, unknown>;
+  for (const [key, shape] of Object.entries(SHAPES)) {
+    if (typeof o[key] !== "string" || !shape.test(o[key])) return undefined;
+  }
+  if (o["expires"] !== null && (typeof o["expires"] !== "string" || !ISO.test(o["expires"]))) return undefined;
+  return o as unknown as ClaimView;
 }
 
 /** The file whose time says when this lane's claim was last renewed by a hook. */

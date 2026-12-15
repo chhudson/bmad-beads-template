@@ -47,8 +47,13 @@ after a tool call, in the background, each renews the claim of the lane the sess
 push to the shared remote. They act only in a checkout that has `.lanes/installed.json`, and they
 never run a file from the checkout: a plugin hook runs in every session, in any repository, so a
 repository's own `.lanes/lanes` would decide what runs. They read the pinned bmad-lanes version
-from `.lanes/installed.json`, as data, and run that release through `npx` from a folder outside
-the checkout, where a planted `.npmrc` cannot pick npm's registry. The skills pre-approve no
+from `.lanes/installed.json`, as data, and run that release through `npx` from a folder of your
+own, `~/.cache/bmad-lanes/npx` (mode 0700, with a `package.json` so npm looks for no project
+above it). Neither the checkout nor a shared `/tmp` can then plant an `.npmrc` that picks npm's
+registry. What they tell Claude quotes a claim's fields only when each has the shape lanes writes
+(a ticket ref, a lane id, a branch name), and never repeats a message: claims come from the
+shared remote, which anyone with push access writes, so a field could otherwise carry
+instructions into Claude's context. The skills pre-approve no
 command, so your permission settings decide what Claude may run from them; to let Claude run the
 project's `.lanes/lanes` without asking in a project you trust, allow `Bash(.lanes/lanes *)` in
 that project's settings.
