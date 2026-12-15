@@ -40,7 +40,11 @@ owner's to do; agents prepare and report.
 5. Rename the local checkout folder to `bmad-lanes` and point its `origin` at the new URL.
    Claude Code keeps this project's memory under `~/.claude/projects/`, in a folder named after
    the checkout's path, so move that folder too, or a session in the renamed checkout starts
-   with no memory of the project.
+   with no memory of the project. Done 2026-12-15: the checkout is
+   `~/Desktop/projects/bmad-lanes`, `origin` is `https://github.com/chhudson/bmad-lanes.git` and
+   fetches without a "moved" notice, and the first session in the new folder loaded the
+   project's memory. A Claude Code session still open in the old folder during the move goes on
+   writing its transcript under the old key, so end sessions before moving.
 6. Turn off the repository's "Template repository" setting, which also ends v0's
    `new_project.py`.
 
