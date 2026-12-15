@@ -50,10 +50,11 @@ repository's own `.lanes/lanes` would decide what runs. They read the pinned bma
 from `.lanes/installed.json`, as data, and run that release through `npx` from a folder of your
 own, `~/.cache/bmad-lanes/npx` (mode 0700, with a `package.json` so npm looks for no project
 above it). Neither the checkout nor a shared `/tmp` can then plant an `.npmrc` that picks npm's
-registry. What they tell Claude quotes a claim's fields only when each has the shape lanes writes
-(a ticket ref, a lane id, a branch name), and never repeats a message: claims come from the
-shared remote, which anyone with push access writes, so a field could otherwise carry
-instructions into Claude's context. The skills pre-approve no
+registry. What they tell Claude names only the claim fields this checkout confirms: the branch if it
+is the one checked out, the initiative if this checkout's plan has it, and the ticket as a
+numeric BMAD ref. It never quotes the lane id or repeats a message. Claims come from the shared
+remote, which anyone with push access writes, and a well-formed name can still read as an
+instruction. The skills pre-approve no
 command, so your permission settings decide what Claude may run from them; to let Claude run the
 project's `.lanes/lanes` without asking in a project you trust, allow `Bash(.lanes/lanes *)` in
 that project's settings.

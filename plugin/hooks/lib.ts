@@ -11,9 +11,11 @@
  * registry; then it changes into the worktree. Not the temp folder: on Linux that is a shared
  * `/tmp` any account can write to.
  *
- * Whatever a claim says came from the shared remote, which anyone with push access writes. So a
- * claim's fields reach Claude only when they match the shapes lanes writes (`checked`), and
- * messages from lanes never do. LANES_CMD, a path or a JSON array the user
+ * Whatever a claim says came from the shared remote, which anyone with push access writes, and a
+ * well-formed name can still read as an instruction. So of a claim's fields Claude hears only
+ * those this checkout confirms (`confirmed`): the branch if it is the one checked out, the
+ * initiative if this checkout's plan has it, and the ticket as a numeric BMAD ref. Messages from
+ * lanes are never repeated. LANES_CMD, a path or a JSON array the user
  * sets, replaces all that, as it does for the acceptance suite.
  */
 
@@ -177,6 +179,21 @@ export function checked(reply: LanesReply): ClaimView | undefined {
   }
   if (o["expires"] !== null && (typeof o["expires"] !== "string" || !ISO.test(o["expires"]))) return undefined;
   return o as unknown as ClaimView;
+}
+
+/** What of a claim this checkout confirms; a field it cannot confirm is left out. */
+export interface Confirmed {
+  ticket: string | undefined;
+  initiative: string | undefined;
+  branch: string | undefined;
+}
+
+export async function confirmed(claim: ClaimView, wt: Worktree): Promise<Confirmed> {
+  const ticket = /^\d{1,4}(\.\d{1,4}){0,3}$/.test(claim.ticket) ? claim.ticket : undefined;
+  const initiative = existsSync(join(wt.top, "_bmad-output", claim.initiative, `${claim.initiative}.md`)) ? claim.initiative : undefined;
+  const head = await run("git", ["symbolic-ref", "--short", "--quiet", "HEAD"], wt.top, 5000);
+  const branch = head.code === 0 && head.stdout.trim() === claim.branch ? claim.branch : undefined;
+  return { ticket, initiative, branch };
 }
 
 /** The file whose time says when this lane's claim was last renewed by a hook. */
