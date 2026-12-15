@@ -5,10 +5,20 @@ owner's to do; agents prepare and report.
 
 ## Before v1.0.0
 
-1. Test the rename on a throwaway repository first: create one, rename it, and check that git
-   clone, fetch and push, and `raw.githubusercontent.com` links, still reach it under the old
-   name (ADR 0001's open question). GitHub keeps redirecting the old name only while no new
-   repository takes it.
+1. Test the rename on a throwaway repository first. Done 2026-12-15, which answers ADR 0001's
+   open question: git, raw links and the API all still reach a repository under its old name.
+   The owner made a public repository, tagged it and renamed it (`chhudson/rename-probe-old` to
+   `rename-probe-new`). Under the old name, anonymous git clone (with and without `.git`) and
+   fetch in a clone made before the rename worked, and so did the owner's push, which printed
+   "This repository moved" and updated the branch. `raw.githubusercontent.com` links at a tag
+   and at a branch answered 200, with no redirect, even for a file never requested before (the
+   CDN reported a cache miss); a branch link served a commit pushed after the rename, and
+   `uv run` of a tag link ran the script. The REST API answered 301 to `/repositories/<id>`,
+   which `gh api` follows, and `gh repo view` (GraphQL) resolved the old name. The web page
+   answered 200 briefly after the rename, then 301. The checks passed again six minutes later,
+   past the raw cache's 300 seconds, and failed every one against a repository that never
+   existed. GitHub keeps redirecting the old name only while no new repository takes it; that
+   was not tested.
 2. Claim the npm name early. Done 2026-12-15: the owner published a placeholder, `0.0.1` (no
    code, MIT, a README pointing here), through npm's staged publishing, which also left npm's own
    `0.0.0-stage` placeholder; npm's docs say to keep that one. Until then the name was free
