@@ -1,0 +1,43 @@
+# The acceptance suite
+
+#87's acceptance scenario, and the tests ADR 0001 lists for each objective, as one suite. It is
+v1's definition of done: step 4 of the plan builds what makes it pass. It is also the
+conformance suite for the `lanes` contract (`src/contract.ts`), which an add-on provider must
+pass unchanged.
+
+```bash
+npm test             # builds the BMAD test project on first run, then runs everything
+npm run typecheck
+```
+
+Needs Node 22.18 or later (it runs TypeScript directly), `uv` and `git`. The first run needs the
+network: it installs BMAD 7.2.1 headlessly into `node_modules/.cache/bmad-lanes-test/` and
+caches `tickets.py`'s one dependency in uv. Later runs are offline.
+
+## What runs
+
+Every test builds its own world in a temporary folder: a bare repository as the shared remote,
+the owner's checkout with BMAD and a two-initiative plan (`support/fixture.ts`), lanes as
+linked worktrees, other machines as separate clones, and CI runners as fresh clones with no
+personal config. Nothing reaches a forge: `LANES_HOST=none`.
+
+| File | #87 objective (ADR 0001, "Objectives and their tests") |
+|---|---|
+| `harness.test.ts` | none: shows the world is what the tests assume, and that the race checker sees a broken lock |
+| `acceptance/scenario.test.ts` | the scenario end to end: two agent lanes and one human, a dependency pair, an agent killed mid-claim, two landings that conflict |
+| `acceptance/readiness.test.ts` | 1, one plan; 3, honest readiness |
+| `acceptance/claims.test.ts` | 2, atomic claims |
+| `acceptance/gate.test.ts` | 5, ordered landing |
+| `acceptance/contract.test.ts` | 6, visibility (the `lanes status` half); 9, add-on seam |
+| `acceptance/objectives.test.ts` | 6's pull request half and 7, upgrade path: `todo`, checked outside this suite |
+
+Objective 4 (parallel lanes) is in the scenario: ports, worktrees, and a conflict confined to
+code. Objective 8 (evidence) is checked wherever `lanes events` is read.
+
+## Knobs
+
+| Variable | Effect |
+|---|---|
+| `LANES_CMD` | The provider under test: a path, or a JSON array such as `["node","/path/cli.js"]`. Default: `node src/cli.ts` |
+| `LANES_TEST_BMAD_VERSION` | Build the worlds on another BMAD release, as the upstream canary will |
+| `LANES_TEST_KEEP=1` | Keep each world's folder after its test, and print where |

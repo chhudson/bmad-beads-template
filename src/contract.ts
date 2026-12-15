@@ -1,0 +1,235 @@
+/**
+ * The `lanes` command-line contract, version 1 (ADR 0001, "The lanes command and its contract").
+ *
+ * `lanes <verb> [args]` prints exactly one JSON object on stdout and exits with a code from
+ * `EXIT`. These types are the specification. The acceptance suite in `test/acceptance/` checks a
+ * provider against them, and an add-on provider (a tier-2 coordination service, say) implements
+ * the same shapes and passes the same suite.
+ *
+ * Arguments, as the suite uses them:
+ *
+ *   lanes capabilities
+ *   lanes ready     [--initiative <folder>]
+ *   lanes claim     <ticket> [--ttl <seconds>]
+ *   lanes heartbeat [--ttl <seconds>]
+ *   lanes release
+ *   lanes land
+ *   lanes status
+ *   lanes events
+ *   lanes gate      --branch <name> [--base <name>]
+ *
+ * `<ticket>` is BMAD's own ref as `tickets.py next` prints it, such as `1.2` (epic 1, entry 2),
+ * within the active initiative. `--initiative` overrides BMAD's `core.active_initiative`, which a
+ * lane worktree reads from the main checkout's personal config. `claim`, `heartbeat`, `release`
+ * and `land` act for the lane the command runs in. `gate` is what CI runs on a pull request, in a
+ * clone that has no personal config.
+ *
+ * Environment: `LANES_HOST` names the host adapter for the six host operations (ADR 0001).
+ * `none` skips them, which the hermetic suite uses; claims, readiness, status and events never
+ * need a host.
+ */
+
+export const CONTRACT_VERSION = 1;
+
+export const VERBS = [
+  "capabilities",
+  "ready",
+  "claim",
+  "heartbeat",
+  "release",
+  "land",
+  "status",
+  "events",
+  "gate",
+] as const;
+export type Verb = (typeof VERBS)[number];
+
+/** The fixed table of exit codes. Exit 2 is fixed by ADR 0001; the rest are fixed here. */
+export const EXIT = {
+  /** Done. */
+  ok: 0,
+  /** Bad arguments, a malformed ticket tree, or a failure not listed below. */
+  error: 1,
+  /** This provider does not support the verb, so older providers keep working as verbs are added. */
+  unsupported: 2,
+  /** Understood and declined; `reason` says why. Nothing changed. */
+  refused: 3,
+  /** The shared remote could not be reached. Nothing changed: claims fail closed. */
+  unreachable: 4,
+} as const;
+export type ExitCode = (typeof EXIT)[keyof typeof EXIT];
+
+export type RefusalReason =
+  /** Another lane holds a live claim on the ticket (`holder` says which). */
+  | "held"
+  /** BMAD does not list the ticket as ready to start on `origin/main`. */
+  | "not-ready"
+  /** This lane held the claim, but it was taken over or released since. */
+  | "lost"
+  /** This lane holds no claim to act on. */
+  | "no-claim"
+  /** The ticket gate found a failing check (`checks` says which). */
+  | "gate";
+
+export type FailureReason = "error" | "unsupported" | "unreachable";
+
+/** `<user>@<host>/<worktree name>`. Never a git or forge login, which one person's agents share (#83). */
+export type LaneId = string;
+
+export interface TicketRef {
+  /** The initiative folder, such as `initiative-shop`. */
+  initiative: string;
+  /** BMAD's ref within the initiative, such as `1.2`. */
+  ticket: string;
+}
+
+export interface Ticket extends TicketRef {
+  title: string;
+  /** The epic folder, such as `epic-pricing`. */
+  epic: string;
+}
+
+export interface Lane {
+  id: LaneId;
+  /** A port derived from the lane id: stable for a lane, distinct across live lanes. */
+  port: number;
+}
+
+/**
+ * held:    a lane is working the ticket.
+ * landing: the lane has asked to land; its branch is pushed and waits for review. It does not
+ *          lapse while it waits, so nobody else starts the ticket.
+ * expired: the holder stopped renewing; the next claimant takes it over.
+ * landed:  the ticket's work is on `origin/main`.
+ */
+export type ClaimState = "held" | "landing" | "expired" | "landed";
+
+export interface Claim extends TicketRef {
+  lane: LaneId;
+  state: ClaimState;
+  /** 1 for the first claim on a ticket, then one more on every change to it. */
+  generation: number;
+  /** ISO 8601 in UTC; null when the claim does not lapse (landing, landed). */
+  expires: string | null;
+  /** `<epic-slug>/<id>-<slug>`, such as `epic-pricing/1-pricing-contract`. */
+  branch: string;
+}
+
+export type EventKind = "claim" | "renew" | "takeover" | "release" | "land";
+
+/** One entry of the claim log every measurement is computed from (#87 objective 8). */
+export interface LaneEvent extends TicketRef {
+  /** ISO 8601 in UTC. */
+  at: string;
+  kind: EventKind;
+  lane: LaneId;
+  generation: number;
+  /** On a takeover, the lane whose expired claim was taken. */
+  from?: LaneId;
+}
+
+export type GateCheckName = "claim-held" | "prerequisites-landed" | "status-built" | "up-to-date";
+
+export interface GateCheck {
+  name: GateCheckName;
+  ok: boolean;
+  detail: string;
+}
+
+export interface HostOperation {
+  name: string;
+  ok: boolean;
+  detail: string;
+}
+
+interface Success<V extends Verb> {
+  ok: true;
+  verb: V;
+}
+
+export interface CapabilitiesOutput extends Success<"capabilities"> {
+  contract: number;
+  provider: string;
+  verbs: Verb[];
+}
+
+export interface ReadyOutput extends Success<"ready"> {
+  initiative: string;
+  /** The `origin/main` commit readiness was read from. */
+  main: string;
+  /** BMAD's `ready_to_start` on `origin/main`, minus tickets with a live claim. */
+  ready: Ticket[];
+  /** Tickets BMAD lists as ready to start that a live claim takes out of `ready`. */
+  claimed: Array<Ticket & { claim: Claim }>;
+  /** BMAD's `blocked` on `origin/main`. */
+  blocked: Ticket[];
+}
+
+export interface ClaimOutput extends Success<"claim"> {
+  claim: Claim;
+  lane: Lane;
+  /** Set when the claim took over an expired one. */
+  takeover: { from: LaneId; generation: number } | null;
+}
+
+export interface HeartbeatOutput extends Success<"heartbeat"> {
+  claim: Claim;
+}
+
+export interface ReleaseOutput extends Success<"release"> {
+  released: TicketRef & { generation: number };
+}
+
+export interface LandOutput extends Success<"land"> {
+  claim: Claim;
+  /** The commit pushed to the lane's branch. */
+  head: string;
+  host: { adapter: string; operations: HostOperation[] };
+}
+
+export interface StatusOutput extends Success<"status"> {
+  claims: Claim[];
+}
+
+export interface EventsOutput extends Success<"events"> {
+  events: LaneEvent[];
+}
+
+export interface GateOutput extends Success<"gate"> {
+  /** The ticket the branch carries, or null for a branch that carries none. */
+  ticket: TicketRef | null;
+  checks: GateCheck[];
+}
+
+export interface Outputs {
+  capabilities: CapabilitiesOutput;
+  ready: ReadyOutput;
+  claim: ClaimOutput;
+  heartbeat: HeartbeatOutput;
+  release: ReleaseOutput;
+  land: LandOutput;
+  status: StatusOutput;
+  events: EventsOutput;
+  gate: GateOutput;
+}
+
+export interface Refusal {
+  ok: false;
+  verb: Verb;
+  reason: RefusalReason;
+  message: string;
+  /** On `held`: the live claim in the way. */
+  holder?: Claim;
+  /** On `gate`: every check, passing and failing. */
+  checks?: GateCheck[];
+}
+
+export interface Failure {
+  ok: false;
+  /** The verb as given, which may not be one this contract knows. */
+  verb: string;
+  reason: FailureReason;
+  message: string;
+}
+
+export type Output = Outputs[Verb] | Refusal | Failure;

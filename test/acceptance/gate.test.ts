@@ -1,0 +1,110 @@
+/**
+ * #87 objective 5, ordered landing: work lands through pull requests, and a dependent's pull
+ * request fails the ticket gate until its prerequisite has landed; a stale base must be updated
+ * before merging.
+ *
+ * ADR 0001: the ticket gate is a plain script any CI can run. It fails a pull request whose
+ * story's prerequisites have not landed on the base, whose own status is not `built` or later, or
+ * whose lane no longer holds the claim. "Up to date with main" is required as well. `World.gate`
+ * runs it the way CI does: in a fresh clone with no personal config.
+ */
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BRANCH, T } from "../support/fixture.ts";
+import { expectOk, expectRefused } from "../support/lanes.ts";
+import { sleep } from "../support/proc.ts";
+import { failing } from "../support/views.ts";
+import { World } from "../support/world.ts";
+
+const TIMEOUT = { timeout: 180_000 };
+const ALL_CHECKS = ["claim-held", "prerequisites-landed", "status-built", "up-to-date"];
+
+test("gate: a pull request that carries no ticket passes", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const docs = await w.machine("docs");
+  await docs.git("switch", "-q", "-c", "docs/readme");
+  await docs.write("README.md", "# Shop\n");
+  await docs.commitAll("Add a README");
+  await docs.push();
+
+  const gate = expectOk(await w.gate("docs/readme"), "gate");
+  assert.equal(gate.ticket, null);
+  assert.deepEqual(failing(gate.checks), []);
+});
+
+test("gate: a story that is not built yet fails, and passes once it is", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  expectOk(await a.lanes("claim", T.totals), "claim");
+  await a.mark(T.totals, "in-progress");
+  await a.commitAll("2.1: in-progress");
+  await a.push();
+
+  const early = expectRefused(await w.gate(BRANCH[T.totals]), "gate", "gate");
+  assert.deepEqual(failing(early.checks), ["status-built"]);
+
+  await a.mark(T.totals, "built");
+  await a.commitAll("2.1: built");
+  await a.push();
+  const gate = expectOk(await w.gate(BRANCH[T.totals]), "gate");
+  assert.equal(gate.ticket?.ticket, T.totals);
+  assert.deepEqual(gate.checks.map((c) => c.name).sort(), ALL_CHECKS, "a ticket's gate runs every check");
+  assert.deepEqual(failing(gate.checks), []);
+});
+
+test("gate: a story built without holding its claim fails", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const rogue = await w.machine("rogue");
+  await rogue.git("switch", "-q", "-c", BRANCH[T.badge]);
+  await rogue.build(T.badge, { "app/cart.ts": 'export const cartLabel = "Cart (badge)";\n' });
+  await rogue.push();
+
+  const gate = expectRefused(await w.gate(BRANCH[T.badge]), "gate", "gate");
+  assert.deepEqual(failing(gate.checks), ["claim-held"]);
+});
+
+test("gate: a story whose claim ran out fails", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  expectOk(await a.lanes("claim", T.totals, "--ttl", "2"), "claim");
+  await a.build(T.totals, { "app/cart.ts": 'export const cartLabel = "Cart (totals)";\n' });
+  await a.push();
+  await sleep(3_000);
+
+  const gate = expectRefused(await w.gate(BRANCH[T.totals]), "gate", "gate");
+  assert.deepEqual(failing(gate.checks), ["claim-held"]);
+});
+
+test("gate: a dependent fails while its prerequisite is off main, and a stale base must be updated", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const [a, b] = await Promise.all([w.lane("agent-a"), w.lane("agent-b")]);
+
+  expectOk(await a.lanes("claim", T.contract), "claim");
+  await a.build(T.contract, { "app/pricing.ts": 'export const currency = "USD";\n' });
+  expectOk(await a.lanes("land"), "land");
+  const landed = await w.merge(BRANCH[T.contract]);
+
+  expectOk(await b.lanes("claim", T.rules), "claim");
+  await b.build(T.rules, { "app/rules.ts": "export const rules = [];\n" });
+  expectOk(await b.lanes("land"), "land");
+
+  const reverted = await w.revert(landed);
+  const offMain = expectRefused(await w.gate(BRANCH[T.rules]), "gate", "gate");
+  assert.deepEqual(failing(offMain.checks), ["prerequisites-landed", "up-to-date"]);
+
+  await w.revert(reverted);
+  const stale = expectRefused(await w.gate(BRANCH[T.rules]), "gate", "gate");
+  assert.deepEqual(failing(stale.checks), ["up-to-date"], "1.1 is back on main, but 1.2's base is old");
+
+  await b.git("fetch", "-q", "origin");
+  await b.git("-c", "user.name=agent-b", "-c", "user.email=agent-b@example.invalid", "merge", "-q", "--no-edit", "origin/main");
+  await b.push();
+  expectOk(await w.gate(BRANCH[T.rules]), "gate");
+  await w.merge(BRANCH[T.rules]);
+});

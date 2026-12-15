@@ -10,9 +10,11 @@ carried over here except the licence, the security policy, `docs/references/` an
 
 ## How the work is ordered
 
-Issue #87 holds the plan. Step 3 (this one) clears the slate and adds #87's acceptance scenario
-as a failing test suite. That suite is v1's definition of done, and later the conformance suite
-every add-on provider must pass. Step 4 builds only what makes it pass.
+Issue #87 holds the plan. Step 3 cleared the slate and added #87's acceptance scenario as a
+failing test suite (`test/`, with the contract it checks in `src/contract.ts`). That suite is
+v1's definition of done, and later the conformance suite every add-on provider must pass.
+Step 4 builds only what makes it pass. Weakening a test to make it pass is a design change:
+say so, and say why.
 
 ## Rules
 
