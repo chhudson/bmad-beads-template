@@ -1,6 +1,6 @@
 # ADR 0003: a landing claim ends with its pull request
 
-- Status: proposed (2026-12-15)
+- Status: accepted (2026-12-15)
 - Amends: ADR 0002, "The claim lifecycle"; answers its first open question
 - Evidence: `test/github.test.ts`, the six "pull request list" tests, against a fake GitHub. Two of them were seen to fail with their guard removed.
 
