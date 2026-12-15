@@ -5,12 +5,8 @@ release comes first.
 
 ## v1.0.0: from bmad-beads-template v0.5 to bmad-lanes
 
-If v0's template updater printed this section (`update_from_template.py` or `/update-template`),
-undo that run first: it merged bmad-lanes' own source into your project. Run the `undo.sh` it
-wrote, `bash .template-update/<timestamp>/undo.sh`, then follow the steps below. v1 is not a
-template release, and v0's updater cannot move a project to it.
-
-v1 replaces the template. BMAD 6 becomes BMAD 7, whose plan is a ticket tree instead of
+v1 is not a template release, and v0's template updater (`update_from_template.py`,
+`/update-template`) does not see it. v1 replaces the template. BMAD 6 becomes BMAD 7, whose plan is a ticket tree instead of
 `epics.md` and `sprint-status.yaml`. beads, Dolt and the bridge are removed. bmad-lanes adds
 claims, readiness read from `origin/main`, and landing through pull requests; why is in
 [ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md). The whole upgrade is one branch and one
