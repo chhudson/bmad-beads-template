@@ -39,6 +39,9 @@ and the owner's review and merge is the control. Needing claimants without write
 of ADR 0001's triggers for tier 2.
 
 The ticket gate runs BMAD's code (`_bmad/`) only from the pull request's base, never from the
-branch, and fails when it cannot read the branch's plan. A pull request can still change the
+branch, and fails when it cannot read the branch's plan. In CI the checkout is the branch's, so
+the shipped workflow installs bmad-lanes outside it (an `.npmrc` there cannot choose npm's
+registry), and the gate runs uv with `--no-config` (a `uv.toml` or `pyproject.toml` there cannot
+choose its package index). A pull request can still change the
 workflow that runs the gate, because a `pull_request` workflow runs the branch's copy of it. The
 gate catches mistakes and stale lanes. It does not stop the author of a pull request.

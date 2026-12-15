@@ -369,6 +369,9 @@ export async function events(cwd: string): Promise<EventsOutput> {
   return { ok: true, verb: "events", events: out };
 }
 
+/** The gate runs in a checkout of the branch it judges, so its uv ignores config found there. */
+const ISOLATED = { isolated: true } as const;
+
 /**
  * The ticket a branch with no claim carries: one whose status it changes from the fork point.
  * BMAD's code comes from the base throughout. A plan that cannot be read fails the gate: the
@@ -379,9 +382,9 @@ async function carriedTicket(lane: Lane, base: string, from: string, head: strin
   const before = new Set(await containers(lane, from, folder));
   for (const initiative of await containers(lane, head, folder)) {
     const was = before.has(initiative)
-      ? new Map((await bmadStatus(await treeAt(lane, from, base), initiative)).tickets.map((t) => [t.ref, t.status]))
+      ? new Map((await bmadStatus(await treeAt(lane, from, base), initiative, ISOLATED)).tickets.map((t) => [t.ref, t.status]))
       : new Map<string, string>();
-    for (const t of (await bmadStatus(await treeAt(lane, head, base), initiative)).tickets) {
+    for (const t of (await bmadStatus(await treeAt(lane, head, base), initiative, ISOLATED)).tickets) {
       if (t.status && t.status !== was.get(t.ref)) return { initiative, ticket: t.ref };
     }
   }
@@ -417,7 +420,7 @@ export async function gate(cwd: string, opts: { branch: string; base?: string | 
       detail: holds ? `${v.state} by ${v.lane}` : v ? `the claim is ${v.state}, by ${v.lane}` : "nobody claimed this ticket",
     });
 
-    const onBase = await next(await treeAt(lane, base), initiative);
+    const onBase = await next(await treeAt(lane, base), initiative, ISOLATED);
     const row = [...onBase.ready, ...onBase.inProgress, ...onBase.blocked, ...onBase.refine].find((r) => r.ref === ticket.ticket);
     const waits = !row || onBase.blocked.includes(row);
     checks.push({
@@ -426,7 +429,7 @@ export async function gate(cwd: string, opts: { branch: string; base?: string | 
       detail: !row ? `${ticket.ticket} is not in the plan on ${baseName}` : waits ? `it waits on its prerequisites on ${baseName}` : "all landed",
     });
 
-    const onHead = (await bmadStatus(await treeAt(lane, head, base), initiative)).tickets.find((t) => t.ref === ticket.ticket);
+    const onHead = (await bmadStatus(await treeAt(lane, head, base), initiative, ISOLATED)).tickets.find((t) => t.ref === ticket.ticket);
     const st = onHead?.status ?? "";
     checks.push({ name: "status-built", ok: LANDED_STATUSES.has(st), detail: `its status on the branch is "${st}"` });
   }

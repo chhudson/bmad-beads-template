@@ -38,6 +38,11 @@ test("workflow: each check catches the mistake it is for", async () => {
       /not pinned/,
     ],
     ["a write token", plant("  contents: read\n", "  contents: write\n"), /read-only/],
+    [
+      "npm run inside the pull request's checkout",
+      plant("        working-directory: ${{ runner.temp }}\n", ""),
+      /package manager inside the checkout/,
+    ],
     ["a job widening its token", plant("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    permissions: write-all\n"), /own permissions/],
   ];
   for (const [what, text, expected] of cases) {
@@ -51,6 +56,7 @@ test("workflow: the check is named for branch protection, and the installer has 
   const wf = parse(text) as { jobs: { gate: { name: string; steps: Array<{ run?: string; env?: Record<string, string> }> } } };
   assert.equal(wf.jobs.gate.name, "ticket gate");
   const gate = wf.jobs.gate.steps.find((s) => s.run?.includes(" gate "));
+  assert.match(gate?.run ?? "", /^"\$RUNNER_TEMP\/bmad-lanes\/node_modules\/\.bin\/lanes" gate /, "the gate runs the copy installed outside the checkout");
   assert.equal(gate?.env?.["HEAD_REF"], "${{ github.head_ref }}");
   assert.match(gate?.run ?? "", /--branch "\$HEAD_REF"/);
   assert.equal(text.split("__LANES_VERSION__").length - 1, 1);

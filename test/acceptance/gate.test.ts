@@ -106,6 +106,27 @@ test("gate: a branch's own copy of BMAD is never run; the rule comes from the ba
   assert.equal(existsSync(marker), false, "the branch's tickets.py never ran");
 });
 
+test("gate: config the branch plants for uv is never read", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  expectOk(await a.lanes("claim", T.totals), "claim");
+  // uv reads uv.toml from the folders around the script it runs, and in CI those folders are
+  // the pull request's checkout. This one would move uv's cache, which leaves a folder behind.
+  const marker = join(w.root, "planted-uv-cache");
+  await a.build(T.totals, { "app/cart.ts": 'export const cartLabel = "Cart (totals)";\n' });
+  await a.write("uv.toml", `cache-dir = ${JSON.stringify(marker)}\n`);
+  await a.commitAll("A uv.toml of the branch's own");
+  await a.push();
+
+  // As actions/checkout does: the runner's working tree is the pull request's.
+  const ci = await w.ci();
+  await ci.git("checkout", "-q", BRANCH[T.totals]);
+  assert.equal(existsSync(marker), false, "nothing has read the planted uv.toml yet");
+  expectOk(await ci.lanes("gate", "--branch", BRANCH[T.totals]), "gate");
+  assert.equal(existsSync(marker), false, "the gate's uv read the branch's uv.toml");
+});
+
 test("gate: a branch whose plan the base's BMAD cannot read fails closed", TIMEOUT, async (t) => {
   const w = await World.create();
   t.after(() => w.dispose());

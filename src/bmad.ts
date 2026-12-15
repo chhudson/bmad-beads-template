@@ -86,10 +86,21 @@ function rows(x: unknown, path: string): Row[] {
   return x.map((y, i) => row(y, `${path}[${i}]`));
 }
 
-async function tickets(root: string, args: string[]): Promise<Record<string, unknown>> {
+export interface RunOpts {
+  /**
+   * Ignore uv's config files. The gate sets it: in CI the folders around the snapshot are the pull
+   * request's checkout, and uv would read a `uv.toml` or `pyproject.toml` its author planted there,
+   * a package index for example. Lanes on a person's own machine leave it off, since that
+   * project's uv config is theirs and may be needed.
+   */
+  isolated?: boolean;
+}
+
+async function tickets(root: string, args: string[], opts: RunOpts = {}): Promise<Record<string, unknown>> {
   const script = join(root, TICKETS_PY);
   if (!existsSync(script)) throw new Failed("error", `BMAD 7 is not installed in ${root}: no ${TICKETS_PY}`);
-  const r = await run("uv", ["run", "--quiet", script, "--project-root", root, ...args], { cwd: root });
+  const uv = ["run", "--quiet", ...(opts.isolated ? ["--no-config"] : []), script, "--project-root", root, ...args];
+  const r = await run("uv", uv, { cwd: root });
   let parsed: unknown;
   try {
     parsed = JSON.parse(r.stdout);
@@ -105,8 +116,8 @@ async function tickets(root: string, args: string[]): Promise<Record<string, unk
 }
 
 /** `tickets.py next` on a project root, for one initiative. */
-export async function next(root: string, initiative: string): Promise<Next> {
-  const d = await tickets(root, ["next", initiative]);
+export async function next(root: string, initiative: string, opts: RunOpts = {}): Promise<Next> {
+  const d = await tickets(root, ["next", initiative], opts);
   return {
     folder: text(d["folder"], "next.folder"),
     ready: rows(d["ready_to_start"], "next.ready_to_start"),
@@ -117,8 +128,8 @@ export async function next(root: string, initiative: string): Promise<Next> {
 }
 
 /** `tickets.py status` on a project root, for one initiative. */
-export async function status(root: string, initiative: string): Promise<Status> {
-  const d = await tickets(root, ["status", initiative]);
+export async function status(root: string, initiative: string, opts: RunOpts = {}): Promise<Status> {
+  const d = await tickets(root, ["status", initiative], opts);
   return { folder: text(d["folder"], "status.folder"), tickets: rows(d["tickets"], "status.tickets") };
 }
 

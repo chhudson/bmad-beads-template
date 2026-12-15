@@ -5,12 +5,16 @@
 # Written by `npx bmad-lanes install`; `install` and `update` rewrite this file, so change it
 # there. The job's name, "ticket gate", is the name branch protection requires.
 #
-# Security: it runs on `pull_request`, never `pull_request_target`, so it has a read-only token
-# and no secrets. Branch names reach the script only through environment variables, never by
-# `${{ }}` inside `run:`, because a branch name is chosen by whoever pushes it. Actions are
-# pinned to commit SHAs; a bmad-lanes release updates them. The gate runs BMAD's code from the base
-# branch, never from the pull request (ADR 0002). Branches from forks are not supported: the gate
-# reads the branch and the claims from this repository.
+# Security: it runs on `pull_request`, never `pull_request_target`, with a read-only token, and
+# uses no secrets. The checkout is the pull request's, so everything in it is its author's:
+# bmad-lanes is installed outside it, where an `.npmrc` planted there cannot choose the registry,
+# and the gate's uv ignores any `uv.toml` or `pyproject.toml` there. Branch names reach the script
+# only through environment variables, never by `${{ }}` inside `run:`, because a branch name is
+# chosen by whoever pushes it. Actions are pinned to commit SHAs; a bmad-lanes release updates
+# them. The gate runs BMAD's code from the base branch, never from the pull request (ADR 0002).
+# Branches from forks are not supported: the gate reads the branch and the claims from this
+# repository. A pull request can still edit this file, and its copy is the one that runs, so the
+# owner's review stays the control (SECURITY.md).
 name: lanes
 
 on:
@@ -40,9 +44,13 @@ jobs:
         with:
           node-version: 22
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install bmad-lanes outside the checkout
+        working-directory: ${{ runner.temp }}
+        env:
+          LANES_VERSION: __LANES_VERSION__
+        run: npm install --no-save --no-audit --no-fund --ignore-scripts --prefix "$RUNNER_TEMP/bmad-lanes" "bmad-lanes@${LANES_VERSION}"
       - name: Run the ticket gate
         env:
           HEAD_REF: ${{ github.head_ref }}
           BASE_REF: ${{ github.base_ref }}
-          LANES_VERSION: __LANES_VERSION__
-        run: npx --yes "bmad-lanes@${LANES_VERSION}" gate --branch "$HEAD_REF" --base "$BASE_REF"
+        run: '"$RUNNER_TEMP/bmad-lanes/node_modules/.bin/lanes" gate --branch "$HEAD_REF" --base "$BASE_REF"'

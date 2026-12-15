@@ -40,6 +40,10 @@ export function checkWorkflow(text: string): string[] {
       if (typeof run === "string" && run.includes("${{")) {
         problems.push(`job ${id} step ${i}: \${{ }} inside run: puts outside text into the script; pass it through env`);
       }
+      // The checkout is the pull request's: an .npmrc there would choose npm's registry.
+      if (typeof run === "string" && /(^|[\s;&|(])(npm|npx|pnpm|yarn)\s/.test(run) && s["working-directory"] !== "${{ runner.temp }}") {
+        problems.push(`job ${id} step ${i}: runs a package manager inside the checkout; set working-directory: \${{ runner.temp }}`);
+      }
     });
   }
 
