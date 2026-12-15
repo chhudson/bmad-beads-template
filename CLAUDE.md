@@ -16,7 +16,8 @@ what loads it: Claude Code reads `AGENTS.md` on its own only when there is no `C
 - Layout: `src/cli.ts` (arguments, JSON, exit codes), `src/verbs.ts` (the verbs), `src/claims.ts`
   (claim refs on the remote), `src/bmad.ts` (`tickets.py` and snapshots of a commit),
   `src/lane.ts` (lane id, port, branch name), `src/host.ts` (host adapters: `github`, the default,
-  and `none`), `src/github.ts` (GitHub's REST and GraphQL APIs over fetch).
+  and `none`), `src/github.ts` (GitHub's REST and GraphQL APIs over fetch). `assets/` holds the
+  files the installer writes into projects, such as the ticket-gate workflow.
 - Contract: `src/contract.ts` is the specification of `lanes <verb>`. Change it only together
   with the suite.
 - Conventions: `docs/references/README.md` is the manifest of vendored standards and library

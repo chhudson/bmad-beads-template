@@ -31,6 +31,7 @@ variable is stripped from the environment the tests run `lanes` in.
 | `acceptance/gate.test.ts` | 5, ordered landing |
 | `acceptance/contract.test.ts` | 6, visibility (the `lanes status` half); 9, add-on seam |
 | `acceptance/hitl.test.ts` | the human gates in ADR 0001's table: BMAD's `hitl`, `plan_checkpoint` and `done_checkpoint` reach every ticket, and only a person (`--human`) claims a `hitl` ticket |
+| `workflow.test.ts` | not in the conformance suite: the ticket-gate workflow the installer writes (`assets/github/workflows/lanes-gate.yml`), checked against GitHub's hardening rules, each check shown to catch a planted mistake, and run through `actionlint` when it is installed |
 | `github.test.ts` | not in the conformance suite: this provider's GitHub adapter, against a fake GitHub on 127.0.0.1 (`support/fake-github.ts`) |
 | `acceptance/objectives.test.ts` | 6's pull request half and 7, upgrade path: `todo`, checked outside this suite |
 
