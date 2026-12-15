@@ -24,7 +24,7 @@ owner's to do; agents prepare and report.
    `0.0.0-stage` placeholder; npm's docs say to keep that one. Until then the name was free
    (npm returned 404), and every project's `.lanes/lanes` and ticket gate fetch from it. In the
    package's settings on npmjs.com, choose "Require two-factor authentication and disallow bypass
-   2fa tokens".
+   2fa tokens". Set 2026-12-15, before 1.0.0 was published.
 
 ## The rename (ADR 0001, "Name")
 
@@ -87,13 +87,26 @@ owner's to do; agents prepare and report.
     First release: `npm deprecate bmad-lanes@0.0.1 "placeholder; use 1.0.0 or later"`, then check
     that `npm view bmad-lanes dist-tags` shows `latest` at the new version.
 
+    Done for 1.0.0 on 2026-12-15. Pull request #88; `test` passed on its head, fd79d52, from the
+    GitHub Actions app main requires. Pushing that commit by its full SHA (`git push origin
+    <sha>:main`) fast-forwarded main from 99f73b5 with no notice of a bypassed rule, and GitHub
+    marked #88 merged with fd79d52 as its merge commit; the repository's auto-delete setting then
+    removed the `v1` branch on GitHub. CI's push run on main passed. `bmad-lanes--v1.0.0` and
+    `lanes--v1.0.0` are annotated tags on fd79d52. npm holds 1.0.0 with `gitHead` fd79d52 and the 45
+    files of `npm pack --dry-run`; installed from the registry the way the gate installs it,
+    `bmad-lanes --version` printed 1.0.0 and `lanes capabilities` listed contract 1's nine verbs.
+    0.0.1 is deprecated and `latest` is 1.0.0 (read from registry.npmjs.org directly). The README
+    packed into 1.0.0 still called the project unreleased; the next release carries the corrected
+    one.
+
 ## After the first release
 
-11. Release v0.5.2 on the `v0` branch (ADR 0004). Its release commit is prepared on the local
-    branch `release/v0.5.2`. Before tagging, open the guide link in its `UPGRADING.md` section
-    and check that it reaches this repository's `UPGRADING.md` at `bmad-lanes--v1.0.0`. Push the
-    branch, open its pull request into `v0`, and merge it once the bridge tests pass; tag the
-    merge `v0.5.2` (v0 keeps its `vX.Y.Z` tags) and create its GitHub release.
+11. Release v0.5.2 on the `v0` branch (ADR 0004). Its release commit is prepared on the local branch
+    `release/v0.5.2`. Before tagging, open the guide link in its `UPGRADING.md` section and check
+    that it reaches this repository's `UPGRADING.md` at `bmad-lanes--v1.0.0`. Checked 2026-12-15,
+    once the tag was pushed: 200 on github.com and raw, at its `## v1.0.0` section. Push the branch,
+    open its pull request into `v0`, and merge it once the bridge tests pass; tag the merge `v0.5.2`
+    (v0 keeps its `vX.Y.Z` tags) and create its GitHub release.
 12. On a real project, run `npx bmad-lanes@<version> install`, then `protect` once the workflow
     is on main. GitHub's docs did not say whether a personal account can use rulesets on a
     private repository; if `protect` is refused there, record GitHub's message here.

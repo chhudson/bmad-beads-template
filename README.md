@@ -6,12 +6,13 @@ a git worktree. A lane claims a ticket with a compare-and-swap ref on the shared
 readiness from BMAD's own `tickets.py` on `origin/main`, and lands through a pull request.
 
 A Claude Code plugin, `lanes`, adds `/lanes:` skills and keeps a lane's claim renewed while
-Claude works. Once v1 is on main: `/plugin marketplace add chhudson/bmad-lanes`, then
+Claude works: `/plugin marketplace add chhudson/bmad-lanes`, then
 `/plugin install lanes@bmad-lanes`.
 
-**Status: in development on the `v1` branch. Nothing here is released yet.** The design is
-[ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md); the plan and its progress are in
-[issue #87](https://github.com/chhudson/bmad-lanes/issues/87).
+**Status: 1.0.0, released 2026-12-15** as the npm package `bmad-lanes`. In a BMAD 7 project's
+checkout, `npx bmad-lanes install` writes the files it owns, and `npx bmad-lanes --help` lists
+the other commands. The design is [ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md); the
+plan and its progress are in [issue #87](https://github.com/chhudson/bmad-lanes/issues/87).
 
 Looking for the BMAD 6 and beads template? It is v0.x, on the
 [`v0` branch](https://github.com/chhudson/bmad-lanes/tree/v0), and its releases are
