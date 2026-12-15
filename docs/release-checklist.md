@@ -45,8 +45,12 @@ owner's to do; agents prepare and report.
    fetches without a "moved" notice, and the first session in the new folder loaded the
    project's memory. A Claude Code session still open in the old folder during the move goes on
    writing its transcript under the old key, so end sessions before moving.
-6. Turn off the repository's "Template repository" setting, which also ends v0's
-   `new_project.py`.
+6. Turn off the repository's "Template repository" setting. Done 2026-12-15 with `gh repo edit
+   chhudson/bmad-lanes --template=false`; GraphQL and REST both report it off. That ends "Use
+   this template" and v0's `new_project.py` on GitHub (`gh repo create --template`). It does
+   not end the local path: `new_project.py --local` and v0's README clone the default branch
+   with `git clone --depth 1`, so once step 10 puts v1 on main they copy bmad-lanes' source
+   and then stop at the missing `scripts/bootstrap.sh`.
 
 ## Every release
 
