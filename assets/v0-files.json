@@ -1,0 +1,72 @@
+{
+  "about": "Every version of each file below that bmad-beads-template v0 ever shipped, as git blob ids, from the whole history of its v0 branch (at 99f73b5). `bmad-lanes remove-v0` removes one of these files only when it is still exactly one of them; an edited one is the project's to clean by hand. Regenerate with the snippet in test/remove-v0.test.ts.",
+  "source": "chhudson/bmad-beads-template, branch v0 at 99f73b5",
+  "blobs": {
+    "AGENTS.md": [
+      "0123e47ef3ccfa25ae22599eee05931332e632d0",
+      "5b4dfd2cbb0b9cc0d14044bf4be6b026b2d7cc8d",
+      "5d571932317a5c9fbab61dc3ef57a2f061804538",
+      "91df292201650739cb790e08b9a2a8ddd6da1db8",
+      "a6ae334a105a9c780acd8744a2e28fbab413a578",
+      "e10cfdf0456e52f47c4dd2e37a76309099480dcc"
+    ],
+    "Taskfile.yml": [
+      "350431170d7cce9ac44ae079fd1fbf2f1706b22c",
+      "432a3d805058c1a04565525dbbabab9dc7314b0c",
+      "7bb833b513fc5328651c542607cd50a220ae753c",
+      "8d28b6755d24add6321db67b3aad5c864791b2d7",
+      "c4f520a4ff4d160447471eb29414d6f4e7428116",
+      "c706a943ae41a691c8d9ac6e71da726233afd9bd",
+      "d2083501e4d2d95984752987e8bfcb79835f7607",
+      "d927adc7ca9b730ffc08bc911ccf03863d8b63b8"
+    ],
+    "_bmad/custom/bmad-architecture.toml": [
+      "4d012c57cfc60858d8bf20e705a9e88b2faba7ca",
+      "b126756ff97e8707ef493703b54453b6cea9212e",
+      "c4f64f285b12381347ae3cad0a9db792c4297c21"
+    ],
+    "_bmad/custom/bmad-build-auto.toml": [
+      "330364e1305d666770c341af68dcd08192ab7946",
+      "418cbde5597743b837c052da7b1f2e83c7082f81",
+      "985d55e55cf2895ba8857bd15514df194fca116c",
+      "be2c1a94c06bc9b49931ce3e14d8fdc621666a5c",
+      "ec29946305fb520b9d440130cd163e4aedc8c95d",
+      "f9dafbb01a6c5c9fc82302c26c3e468b90754a02"
+    ],
+    "_bmad/custom/bmad-build.toml": [
+      "08bade894cc68ec379709a69c804855d9d11b493",
+      "2943aa8186aa66190984e0104da1f5e8e44578d6",
+      "39f9650415717d9b272db56db8737d33b95810d6",
+      "dc1a9e24eec11a23f597a97748961c04cfa3131f",
+      "f92b26d5cf93e019367b05fdecede82efe43292e"
+    ],
+    "_bmad/custom/bmad-code-review.toml": [
+      "0d28b1223470f83f09e7cb47fcdc8ab0ce30be03",
+      "af42f2c5b3e145600e0915ebd236406d9fa2d72f"
+    ],
+    "_bmad/custom/bmad-correct-course.toml": [
+      "8502f2d8b62b8fb130a6573b547915a40cc212a6",
+      "8c979a0a3d660bb353cd1fcd21c2bb7f25bf322a"
+    ],
+    "_bmad/custom/bmad-create-epics-and-stories.toml": [
+      "44eb9f511ca05c672dcf5f011ebaf0d550120a48",
+      "a349c18bd0a592f4d30ecb48153ec356e8883752"
+    ],
+    "_bmad/custom/bmad-prd.toml": [
+      "175e970e9495533f9f593399b915cb1c3cefb0e0",
+      "255baa3944dca92406170bf1414c007ff34adccf",
+      "b74328e2e6a84a0ecb1389279108573632ad9a9f"
+    ],
+    "_bmad/custom/bmad-product-brief.toml": [
+      "56459e7fa2b5fefc1a2feb9681fe928cc68ece3f",
+      "8233f122f171a8743e6d47c44acc349e9acb20d1",
+      "ba81578d1e03b064765e7a561730dba81211d6c6"
+    ],
+    "_bmad/custom/bmad-retrospective.toml": [
+      "9e247f64e9a910177d2f2fb03bbd15fd26c8c3d2"
+    ],
+    "_bmad/custom/bmad-sprint-planning.toml": [
+      "8f47678333c04c73887e56beaa002dfac6ae56ee"
+    ]
+  }
+}

@@ -8,6 +8,7 @@
  *   update    the same, for a project that has it already
  *   protect   on GitHub, require pull requests and the ticket gate on main
  *   lane      a new lane: a worktree of this clone in .lanes/worktrees/<name>
+ *   remove-v0 take bmad-beads-template v0 out of a project (UPGRADING.md, steps 2 and 3)
  *
  * Exit 0 done, 1 error, 3 refused (nothing written). `--json` prints one JSON object instead.
  */
@@ -18,6 +19,7 @@ import { Failed } from "./errors.ts";
 import { install, InstallRefused, type InstallResult } from "./install.ts";
 import { VERSION } from "./package-info.ts";
 import { protect } from "./protect.ts";
+import { removeV0, RemoveV0Refused, type RemoveV0Result } from "./remove-v0.ts";
 import { newLane } from "./worktree.ts";
 
 const HELP = `bmad-lanes ${VERSION}: parallel lanes for a BMAD 7 project
@@ -32,7 +34,12 @@ usage: npx bmad-lanes <command> [options]
   lane <name> [--initiative <folder>]
                                   a new lane: a worktree of this clone in
                                   .lanes/worktrees/<name>, at a fresh origin/main
+  remove-v0 [--dry-run] [--archive <file>]
+                                  take bmad-beads-template v0 out of this project:
+                                  archive beads, remove v0's files, stage it all,
+                                  commit nothing (UPGRADING.md, steps 2 and 3)
 
+  --archive   where remove-v0 puts the beads archive (outside the repository)
   --force     replace owned files that were edited by hand or not written by bmad-lanes
   --dry-run   say what would change, and write nothing
   --json      print one JSON object
@@ -46,6 +53,28 @@ function printInstall(r: InstallResult): void {
   for (const n of r.notes) console.log(`note: ${n}`);
 }
 
+function printRemoveV0(r: RemoveV0Result): void {
+  console.log(`bmad-lanes remove-v0${r.dryRun ? " (dry run: nothing changed)" : ""} in ${r.root}`);
+  if (r.archive) console.log(`  beads archive: ${r.archive.path}${r.archive.made ? (r.dryRun ? " (would be made with bd export)" : " (made with bd export)") : " (already there; used as it is)"}`);
+  const width = Math.max(0, ...r.changes.map((c) => c.action.length));
+  for (const c of r.changes) console.log(`  ${c.action.padEnd(width)}  ${c.path}  ${c.detail}`);
+  if (r.byHand.length) {
+    console.log("by hand:");
+    for (const f of r.byHand) console.log(`  ${f.path}: ${f.detail}`);
+  }
+  if (r.mentions.length) {
+    console.log("still mentions beads or the bridge:");
+    for (const m of r.mentions.slice(0, 40)) console.log(`  ${m}`);
+    if (r.mentions.length > 40) console.log(`  ... and ${r.mentions.length - 40} more (--json lists them all)`);
+  }
+  if (r.openWork.length) {
+    console.log("open beads that are not stories (UPGRADING.md step 6):");
+    for (const w of r.openWork) console.log(`  ${w.id}  ${w.type}  ${w.labels.join(",")}  ${w.title}`);
+  }
+  if (r.memories.length) console.log(`memories (bd memories): ${r.memories.join(", ")}`);
+  for (const n of r.notes) console.log(`note: ${n}`);
+}
+
 async function main(argv: string[]): Promise<number> {
   const { values, positionals } = parseArgs({
     args: argv,
@@ -56,6 +85,7 @@ async function main(argv: string[]): Promise<number> {
       json: { type: "boolean" },
       "require-check": { type: "string", multiple: true },
       initiative: { type: "string" },
+      archive: { type: "string" },
       version: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -102,6 +132,17 @@ async function main(argv: string[]): Promise<number> {
         for (const op of r.operations) console.log(`  ${op.name}  ${op.detail}`);
       });
       return EXIT.ok;
+    }
+    case "remove-v0": {
+      try {
+        const r = await removeV0(process.cwd(), { dryRun: values["dry-run"] ?? false, archive: values.archive });
+        say(r, () => printRemoveV0(r));
+        return EXIT.ok;
+      } catch (e) {
+        if (!(e instanceof RemoveV0Refused)) throw e;
+        say({ ...e.result, message: e.message }, () => console.log(`bmad-lanes remove-v0: ${e.message}`));
+        return EXIT.refused;
+      }
     }
     case "lane": {
       const r = await newLane(process.cwd(), rest[0] ?? "", { initiative: values.initiative });

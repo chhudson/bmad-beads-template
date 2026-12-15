@@ -18,10 +18,12 @@ what loads it: Claude Code reads `AGENTS.md` on its own only when there is no `C
   (claim refs on the remote), `src/bmad.ts` (`tickets.py` and snapshots of a commit),
   `src/lane.ts` (lane id, port, branch name), `src/host.ts` (host adapters: `github`, the default,
   and `none`), `src/github.ts` (GitHub's REST and GraphQL APIs over fetch), `src/bmad-lanes.ts`
-  with `src/install.ts`, `src/protect.ts` and `src/worktree.ts` (the installer, `protect`, and
-  `lane`, which makes a lane worktree). `assets/` holds what the installer
+  with `src/install.ts`, `src/protect.ts`, `src/worktree.ts` and `src/remove-v0.ts` (the
+  installer, `protect`, `lane`, which makes a lane worktree, and `remove-v0`, which takes
+  bmad-beads-template v0 out of a project). `assets/` holds what the installer
   writes into projects: the ticket-gate workflow, `.lanes/lanes`, and the sections for AGENTS.md,
-  BMAD's `_bmad/custom/rules.toml` and `.gitattributes`. A rule may set only keys the target
+  BMAD's `_bmad/custom/rules.toml` and `.gitattributes`; and `v0-files.json`, every version v0
+  shipped of the files `remove-v0` removes only when unedited. A rule may set only keys the target
   skill's `customize.toml` exposes; `test/bmad-rules.test.ts` runs BMAD's own `--check` on them.
 - Plugin: `plugin/` is the Claude Code plugin `lanes` (skills, and hooks in TypeScript that Node
   runs directly), listed by the marketplace in `.claude-plugin/marketplace.json`. Its version

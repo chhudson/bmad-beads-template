@@ -18,7 +18,7 @@ part, about 35 minutes of agent time.
 
 ### Before you start
 
-- Node 22.18 or later, `uv` and `git`, and `bd` still installed for step 2.
+- Node 22.18 or later, `uv` and `git`, and `bd` still installed for step 3.
 - A coding agent that runs BMAD skills, such as Claude Code. BMAD 7's setup and its v6
   migration are carried out by the agent, and they ask you questions along the way.
 - No story in progress or in review. BMAD's migration asks to finish those in v6 first, which is
@@ -26,7 +26,7 @@ part, about 35 minutes of agent time.
 - No uncommitted work in the clone you upgrade from.
 
 What does not carry over: the beads database itself (closed issues, history, Dolt branches),
-v0's template updater, and BMAD 6 modules that are not part of BMAD's core. Step 2 keeps an
+v0's template updater, and BMAD 6 modules that are not part of BMAD's core. Step 3 keeps an
 export of the database, and step 6 moves what is still open.
 
 ### 1. A branch for the upgrade
@@ -44,67 +44,43 @@ pre-push guard bmad-lanes installs refuses.
 `sprint-status.yaml` already holds every story's status, but beads holds two things nothing else
 does: open work that is not a story (discovered work, deferred review findings, ideas), and what
 agents saved with `bd remember`. The rehearsal project had 8 open beads of that kind and 10
-memories, six of them recorded rulings.
+memories, six of them recorded rulings. Step 3 archives both and lists them; step 6 moves them.
+
+### 3. Take v0 out: `npx bmad-lanes remove-v0`
 
 ```bash
-bd export --include-memories -o ../<project>-beads.jsonl     # an archive, outside the repo
-bd list --exclude-label story --type task -n 0              # open work that is not a story
-bd memories                                                 # what agents were told to remember
+npx bmad-lanes remove-v0 --dry-run     # what it would do; changes nothing
+npx bmad-lanes remove-v0
 ```
 
-Keep the archive and the two lists for step 6.
+It refuses unless the tree is clean and the branch is not one that pushes to main. Then, in order:
 
-### 3. Take v0 out
+- It archives beads with `bd export --include-memories` to `../<project>-beads-<date>.jsonl`,
+  outside the repository (`--archive <file>` picks the place, and uses a file that is already
+  there), and prints the open beads that are not stories and the memories' names. If the export
+  fails, it changes nothing.
+- It turns beads' git hooks off (`core.hooksPath`) in this clone.
+- It removes v0's machinery: `.beads/`, the bridge and its tests, `bootstrap.sh`, the template
+  updater, `new_project.py`, the bridge and canary workflows, `.template-version`, v0's
+  `UPGRADING.md` and `docs/BLUEPRINT.md`.
+- It removes `AGENTS.md`, `Taskfile.yml` and v0's ten `_bmad/custom/` overrides only where a file
+  is exactly a version v0 shipped. An edited one is listed for you, never removed.
+- It strips the block `bd setup` wrote into CLAUDE.md and AGENTS.md, and bd's hook and the bridge's
+  and bd's permissions from `.claude/settings.json`.
+- It deletes the untracked beads database, once archived, and v0's other untracked leftovers.
 
-Turn beads' git hooks off. The setting is per clone, so every other clone does it too (step 9):
+It stages the removals and commits nothing. What it lists for you:
 
-```bash
-git config --unset core.hooksPath
-```
+- Edited `_bmad/custom/` overrides. Keep only your own lines, in a file that holds nothing of
+  v0's. BMAD 7 appends lists from each layer but replaces single values, so a v0 `on_complete`
+  left in `bmad-build-auto.toml` would replace the one bmad-lanes adds: the build would run
+  beads' sync instead of landing.
+- An edited `AGENTS.md`: remove v0's section, "Agent operating protocol — BMAD × beads", from the
+  line it names to the end, after moving any lines of your own out of it.
+- Every other line that still mentions beads or the bridge, usually in `.gitignore`,
+  `SECURITY.md`'s "What runs without asking", `.github/pull_request_template.md` and `README.md`.
 
-Remove the files v0 owned:
-
-```bash
-git rm -r -q .beads .claude/commands/update-template.md \
-  .github/workflows/bmad-beads-bridge.yml .github/workflows/upstream-canary.yml \
-  .template-version UPGRADING.md docs/BLUEPRINT.md Taskfile.yml \
-  scripts/bmad_beads.py scripts/test_bmad_beads.py scripts/canary.py scripts/fixtures/canary-epics.md \
-  scripts/bootstrap.sh scripts/update_from_template.py scripts/test_update_from_template.py \
-  scripts/new_project.py scripts/test_new_project.py
-rm -rf .beads .template-update .beads.gate.lock
-```
-
-Leave out any of these you have made your own (a `Taskfile.yml` with your tasks in it, say), and
-edit them instead.
-
-Remove v0's BMAD overrides from `_bmad/custom/`: `bmad-architecture.toml`,
-`bmad-build-auto.toml`, `bmad-build.toml`, `bmad-code-review.toml`,
-`bmad-correct-course.toml`, `bmad-create-epics-and-stories.toml`, `bmad-prd.toml`,
-`bmad-product-brief.toml`, `bmad-retrospective.toml` and `bmad-sprint-planning.toml`. Keep
-`config.toml`. If you added lines of your own to these files, put them back in fresh files that
-hold only those lines. Leave none of v0's lines behind. BMAD 7 appends lists from each layer but
-replaces single values, so a v0 `on_complete` left in `bmad-build-auto.toml` would replace the
-one bmad-lanes adds: the build would run beads' sync instead of landing.
-
-Then take beads out of the files v0 wrote into, keeping your own edits:
-
-| File | Remove |
-|---|---|
-| `AGENTS.md` | the section "Agent operating protocol — BMAD × beads" to the end of the file, after moving any lines of your own out of it |
-| `CLAUDE.md` | the block from `<!-- BEGIN BEADS INTEGRATION` to `<!-- END BEADS INTEGRATION -->` that `bd setup` wrote, and any beads guidance of your own |
-| `.claude/settings.json` | the `SessionStart` hook `bd prime --hook-json`, and the `permissions.allow` entries for `bmad_beads.py` and `bd` |
-| `.gitignore` | the beads, Dolt and `.template-update/` lines |
-| `SECURITY.md` | the rows of "What runs without asking" for `bd`, the bridge, bootstrap, the updater and the canary |
-| `.github/pull_request_template.md` | the `Bead:` line and the bridge's checklist items |
-| `README.md` | the bridge's commands and the template link |
-
-This search finds the rest:
-
-```bash
-git grep -n -i -E 'bmad_beads|beads|bootstrap\.sh|update_from_template|(^|[^[:alnum:]_])bd (ready|show|list|prime|close|create|dolt|remember|update)'
-```
-
-Commit.
+Review with `git diff --cached`, make those edits, and commit.
 
 ### 4. BMAD 6 to BMAD 7
 
@@ -158,7 +134,7 @@ until it read the ticket tree instead. `sprint-status.yaml` is archived and neve
 
 ### 6. Bring beads' open work and memories across
 
-For each open bead from step 2 that is still this project's work, add a backlog entry with BMAD's
+For each open bead in step 3's list that is still this project's work, add a backlog entry with BMAD's
 own tool. It reads one JSON object on standard input:
 
 ```bash
