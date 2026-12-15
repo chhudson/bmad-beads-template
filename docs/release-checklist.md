@@ -69,7 +69,12 @@ owner's to do; agents prepare and report.
     project to the newest tag shaped exactly `vX.Y.Z`, and would take it for a template release
     (ADR 0004). Measured 2026-12-15 (spikes repository, spike 6): with v1 tagged `v1.0.0`, a
     v0.5.0 project's updater would have merged 72 files of bmad-lanes' source into it; tagged
-    `bmad-lanes--v1.0.0`, it offered the ordinary v0.5.1 update. `npm version` makes a
+    `bmad-lanes--v1.0.0`, it offered the ordinary v0.5.1 update. Measured again 2026-12-15 with
+    v1 on main, which spike 6 did not record: in a bare copy of this repository with main
+    fast-forwarded to v1 and HEAD on main, projects made from v0.5.0 and v0.5.1, and one with
+    no `.template-version`, ran their own updaters. Each was offered v0.5.1, or nothing new,
+    and once `v0.5.2` was tagged on `release/v0.5.2`, v0.5.2; the v0.5.1 project's six files
+    were exactly the release's, and no project saw a file of v1's. `npm version` makes a
     `v<version>` tag, so set the version by hand (step 9) or run it with `--no-git-tag-version`.
     `claude plugin tag plugin` adds the plugin's own tag, `lanes--v<version>`, after checking
     that the manifest and the marketplace entry agree. First release: `npm deprecate
