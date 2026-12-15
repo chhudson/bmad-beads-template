@@ -7,6 +7,7 @@
  *             section of AGENTS.md
  *   update    the same, for a project that has it already
  *   protect   on GitHub, require pull requests and the ticket gate on main
+ *   lane      a new lane: a worktree of this clone in .lanes/worktrees/<name>
  *
  * Exit 0 done, 1 error, 3 refused (nothing written). `--json` prints one JSON object instead.
  */
@@ -17,6 +18,7 @@ import { Failed } from "./errors.ts";
 import { install, InstallRefused, type InstallResult } from "./install.ts";
 import { VERSION } from "./package-info.ts";
 import { protect } from "./protect.ts";
+import { newLane } from "./worktree.ts";
 
 const HELP = `bmad-lanes ${VERSION}: parallel lanes for a BMAD 7 project
 
@@ -27,6 +29,9 @@ usage: npx bmad-lanes <command> [options]
   protect [--require-check <name>]...
                                   on GitHub, require pull requests and the ticket gate on
                                   main; add your own checks, such as your tests
+  lane <name> [--initiative <folder>]
+                                  a new lane: a worktree of this clone in
+                                  .lanes/worktrees/<name>, at a fresh origin/main
 
   --force     replace owned files that were edited by hand or not written by bmad-lanes
   --dry-run   say what would change, and write nothing
@@ -50,6 +55,7 @@ async function main(argv: string[]): Promise<number> {
       "dry-run": { type: "boolean" },
       json: { type: "boolean" },
       "require-check": { type: "string", multiple: true },
+      initiative: { type: "string" },
       version: { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
@@ -68,7 +74,10 @@ async function main(argv: string[]): Promise<number> {
     process.stdout.write(HELP);
     return command || values.help ? EXIT.ok : EXIT.error;
   }
-  if (rest.length > 0) throw new Failed("error", `bmad-lanes ${command} takes no arguments, got "${rest.join(" ")}"`);
+  const takes = command === "lane" ? 1 : 0;
+  if (rest.length !== takes) {
+    throw new Failed("error", takes ? `usage: bmad-lanes lane <name>` : `bmad-lanes ${command} takes no arguments, got "${rest.join(" ")}"`);
+  }
 
   switch (command) {
     case "install":
@@ -91,6 +100,17 @@ async function main(argv: string[]): Promise<number> {
       say(r, () => {
         console.log(`main requires: pull requests, and the checks ${r.checks.map((c) => `"${c}"`).join(", ")} on an up-to-date branch`);
         for (const op of r.operations) console.log(`  ${op.name}  ${op.detail}`);
+      });
+      return EXIT.ok;
+    }
+    case "lane": {
+      const r = await newLane(process.cwd(), rest[0] ?? "", { initiative: values.initiative });
+      say(r, () => {
+        console.log(`lane ${r.lane} at ${r.path}, detached at origin/main ${r.main.slice(0, 12)}`);
+        console.log(`  initiative: ${r.initiative ?? "(none; see the note)"}`);
+        console.log(`  ${r.hook.action}  ${r.hook.path}  ${r.hook.detail}`);
+        for (const n of r.notes) console.log(`note: ${n}`);
+        console.log(`next: cd ${r.path} && .lanes/lanes ready`);
       });
       return EXIT.ok;
     }

@@ -6,6 +6,10 @@ means done, 3 means refused (read `reason`), 4 means the shared remote could not
 
 ### Working a ticket
 
+Each lane is its own worktree. `npx bmad-lanes lane <name>` makes one in
+`.lanes/worktrees/<name>`, at a fresh origin/main; work there, never in another lane's. The name
+becomes the end of the lane's id, so it must be unique on this machine.
+
 1. `.lanes/lanes ready` lists the tickets ready to start on origin/main that no lane holds.
    Never read readiness with `tickets.py next` in your own worktree: it counts work that has not
    landed yet.
@@ -33,7 +37,9 @@ unattended loop takes its tickets from `.lanes/lanes ready`.
 - A ticket with `hitl` set needs a person; only a claim made with `--human` can take it.
 - `plan_checkpoint`: a person approves the plan before the build. `done_checkpoint`: after the
   ticket, stop until a person says to continue. `lanes ready` shows both on every ticket.
-- Never push to `refs/claims/` yourself, and never share one worktree between two lanes.
+- Never push to `refs/claims/` yourself, and never share one worktree between two lanes. The
+  pre-push guard (`.lanes/pre-push`) refuses pushes to main and to `refs/claims/`; never get
+  past it with `--no-verify`.
 - The `ticket gate` check fails a pull request whose prerequisites have not landed, whose story
   is not built, whose lane no longer holds the claim, or whose branch is behind main. Merge main
   into the branch, and land again, to fix the last.

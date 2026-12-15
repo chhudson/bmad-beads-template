@@ -307,7 +307,7 @@ export class World {
     const o = await this.ownerOnMain();
     await o.git("merge", "-q", "--squash", `origin/${branch}`);
     await o.git("-c", "user.name=owner", "-c", "user.email=owner@example.invalid", "commit", "-q", "-m", `Land ${branch} (squash)`);
-    await o.git("push", "-q", "origin", "main");
+    await o.git("push", "-q", "--no-verify", "origin", "main"); // GitHub's merge runs no local hook
     return o.head();
   }
 
@@ -315,7 +315,7 @@ export class World {
   async revert(sha: string): Promise<string> {
     const o = await this.ownerOnMain();
     await o.git("-c", "user.name=owner", "-c", "user.email=owner@example.invalid", "revert", "--no-edit", sha);
-    await o.git("push", "-q", "origin", "main");
+    await o.git("push", "-q", "--no-verify", "origin", "main"); // GitHub's merge runs no local hook
     return o.head();
   }
 

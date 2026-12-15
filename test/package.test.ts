@@ -24,7 +24,7 @@ test("package: packed, installed and run from node_modules", { timeout: 180_000 
     files: Array<{ path: string }>;
   }>;
   const files = packed[0]?.files.map((f) => f.path) ?? [];
-  for (const want of ["dist/cli.js", "dist/bmad-lanes.js", "dist/contract.d.ts", "assets/lanes.sh", "assets/agents-section.md", "assets/github/workflows/lanes-gate.yml", "assets/bmad-rules.toml", "assets/gitattributes", "package.json", "LICENSE"]) {
+  for (const want of ["dist/cli.js", "dist/bmad-lanes.js", "dist/contract.d.ts", "assets/lanes.sh", "assets/agents-section.md", "assets/github/workflows/lanes-gate.yml", "assets/bmad-rules.toml", "assets/gitattributes", "assets/gitignore", "assets/pre-push", "package.json", "LICENSE"]) {
     assert.ok(files.includes(want), `the package has ${want}`);
   }
   assert.ok(!files.some((f) => f.startsWith("src/") || f.startsWith("test/")), "no sources or tests in the package");
@@ -49,5 +49,5 @@ test("package: packed, installed and run from node_modules", { timeout: 180_000 
   const r = await run(bin("bmad-lanes"), ["install", "--dry-run", "--json"], { cwd: w.owner.dir, env: w.env });
   assert.equal(r.code, 0, r.stdout + r.stderr);
   const planned = (JSON.parse(r.stdout) as { changes: Array<{ action: string }> }).changes.map((c) => c.action);
-  assert.deepEqual(planned, ["create", "create", "create", "create", "create"]);
+  assert.deepEqual(planned, Array(8).fill("create"), "seven owned files and sections, and this clone's hook");
 });

@@ -1,0 +1,20 @@
+#!/bin/sh
+# The bmad-lanes pre-push guard. Written by `npx bmad-lanes install`; `update` rewrites it.
+#
+# Work lands on main through pull requests (ADR 0001), and only lanes writes claims, so this
+# refuses a push to main or to refs/claims/. It guards against mistakes; it is not a lock. The
+# rules on the host are the control, and `git push --no-verify` skips this on purpose.
+status=0
+while read -r _local_ref _local_sha remote_ref _remote_sha; do
+  case "$remote_ref" in
+    refs/heads/main)
+      echo "bmad-lanes: not pushing to main. Work lands through a pull request: .lanes/lanes land. To push anyway: git push --no-verify" >&2
+      status=1
+      ;;
+    refs/claims/*)
+      echo "bmad-lanes: not pushing $remote_ref. Only lanes writes claims: .lanes/lanes claim, heartbeat, release" >&2
+      status=1
+      ;;
+  esac
+done
+exit "$status"

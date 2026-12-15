@@ -91,7 +91,7 @@ test("rules: a team's own rules in rules.toml are kept and still apply", TIMEOUT
 test("gitattributes: two lanes' deferred-work.md entries merge without a conflict", TIMEOUT, async (t) => {
   const { w, o } = await installed(t);
   await o.commitAll("Install bmad-lanes");
-  await o.git("push", "-q", "origin", "main");
+  await o.git("push", "-q", "--no-verify", "origin", "main"); // the owner lands the install once, before main is protected
   const [a, b] = await Promise.all([w.lane("agent-a"), w.lane("agent-b")]);
   const deferred = "_bmad-output/initiative-shop/deferred-work.md";
   // The control: a file the line does not cover, written the same way, must conflict.

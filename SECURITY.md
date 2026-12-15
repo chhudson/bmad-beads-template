@@ -15,10 +15,19 @@ template runs without asking.
 
 ## What bmad-lanes writes and runs in a project
 
-`npx bmad-lanes install` and `update` write five things and nothing else: the ticket-gate
-workflow (`.github/workflows/lanes-gate.yml`), the `lanes` command (`.lanes/lanes`), and one
-marked section each of `AGENTS.md`, `_bmad/custom/rules.toml` and `.gitattributes`, recording
-what they wrote in `.lanes/installed.json`. The `rules.toml` section is instructions to BMAD's
+`npx bmad-lanes lane <name>` adds a git worktree under `.lanes/worktrees/` and changes nothing
+else, apart from putting that hook in place if it is missing.
+
+`npx bmad-lanes install` and `update` write seven things into the repository and nothing else:
+the ticket-gate workflow (`.github/workflows/lanes-gate.yml`), the `lanes` command
+(`.lanes/lanes`), the pre-push guard (`.lanes/pre-push`), and one marked section each of
+`AGENTS.md`, `_bmad/custom/rules.toml`, `.gitattributes` and `.gitignore`, recording what they
+wrote in `.lanes/installed.json`. Outside the repository they write one file: a pre-push hook in
+the clone's own hooks folder, which runs the checkout's `.lanes/pre-push` before every push from
+any of its worktrees. Since that runs the copy in whatever branch is checked out, review a change
+to `.lanes/pre-push` like code. An existing pre-push hook, or hooks kept elsewhere with
+`core.hooksPath`, are left alone. The guard refuses pushes to main and to `refs/claims/`; it
+catches mistakes, and `git push --no-verify` skips it. The `rules.toml` section is instructions to BMAD's
 build skills: run `.lanes/lanes claim`, `heartbeat` and `land` at set points. Review it like
 code, since an agent follows it. The `.gitattributes` line uses git's built-in `union` merge
 driver for `deferred-work.md`, which runs no script. They never
