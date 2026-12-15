@@ -18,10 +18,11 @@ to make it pass is a design change: say so, and say why.
 Step 4 is under way. The `lanes` command (`src/`) passes the suite: claims, readiness, status,
 events and the ticket gate, in plain git. On GitHub, `land` opens or readies the lane's pull
 request, and the open pull request list ends a `landing` claim whose pull request closed
-(ADR 0003). `npx bmad-lanes install` writes the gate's workflow, `.lanes/lanes` and an
-AGENTS.md section into a project, and `bmad-lanes protect` makes the gate a required check on
-main. Still to build: the BMAD 7 overrides and `rules.toml`, the pre-push hook and worktree
-setup, the Claude Code plugin, and publishing to npm.
+(ADR 0003). `npx bmad-lanes install` writes the gate's workflow, `.lanes/lanes`, and sections of
+AGENTS.md, BMAD's `rules.toml` (so the build skills claim, renew and land) and `.gitattributes`
+into a project; `bmad-lanes protect` makes the gate a required check on main. Still to build:
+the pre-push hook and worktree setup, the Claude Code plugin, and publishing to npm. The
+release steps, rename included, are in `docs/release-checklist.md`.
 
 ## Rules
 

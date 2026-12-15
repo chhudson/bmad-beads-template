@@ -15,9 +15,13 @@ template runs without asking.
 
 ## What bmad-lanes writes and runs in a project
 
-`npx bmad-lanes install` and `update` write three things and nothing else: the ticket-gate
+`npx bmad-lanes install` and `update` write five things and nothing else: the ticket-gate
 workflow (`.github/workflows/lanes-gate.yml`), the `lanes` command (`.lanes/lanes`), and one
-marked section of `AGENTS.md`, recording what they wrote in `.lanes/installed.json`. They never
+marked section each of `AGENTS.md`, `_bmad/custom/rules.toml` and `.gitattributes`, recording
+what they wrote in `.lanes/installed.json`. The `rules.toml` section is instructions to BMAD's
+build skills: run `.lanes/lanes claim`, `heartbeat` and `land` at set points. Review it like
+code, since an agent follows it. The `.gitattributes` line uses git's built-in `union` merge
+driver for `deferred-work.md`, which runs no script. They never
 commit, push or overwrite a file edited by hand without `--force`, and never write through a
 symlink: an owned path, or a folder above it, that is a symlink stops the run, `--force` or not. `.lanes/lanes` runs
 `npx --package=bmad-lanes@<version>` with the exact version that installed it, so the code it

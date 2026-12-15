@@ -20,6 +20,11 @@ means done, 3 means refused (read `reason`), 4 means the shared remote could not
    pull request up for review.
 6. To give a ticket up, `.lanes/lanes release`.
 
+BMAD's build skills do steps 2, 4 and 5 themselves: bmad-lanes adds rules for them to
+`_bmad/custom/rules.toml`. `bmad-build-auto` claims its ticket, renews the claim at each step
+and lands it at `built`; `bmad-build` claims as a person and offers to land; the dev agent's
+unattended loop takes its tickets from `.lanes/lanes ready`.
+
 `.lanes/lanes status` shows every claim, and `.lanes/lanes events` the history of all of them.
 
 ### Rules

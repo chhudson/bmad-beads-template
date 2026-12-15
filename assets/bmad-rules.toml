@@ -1,0 +1,67 @@
+# How BMAD's build skills work in parallel lanes. Each rule targets skills by name, and sets
+# only keys those skills expose in their customize.toml. A project's own
+# _bmad/custom/<skill>.toml overrides these, so a team can still change any of them.
+
+[[rules]]
+id = "bmad-lanes-facts"
+match = ["bmad-build", "bmad-build-auto", "bmad-code-review"]
+surface = "workflow"
+
+[rules.workflow]
+persistent_facts = [
+  "bmad-lanes: this project builds in parallel lanes, one ticket per lane worktree, coordinated by `.lanes/lanes` (AGENTS.md, section Lanes). To choose a ticket to start, use `.lanes/lanes ready`: `tickets.py next` in this worktree counts work that has not landed on main.",
+  "bmad-lanes: agents never approve, merge or arm auto-merge a pull request. The owner merges.",
+]
+
+[[rules]]
+id = "bmad-lanes-agent-facts"
+match = ["bmad-agent-dev", "bmad-agent-po"]
+surface = "agent"
+
+[rules.agent]
+persistent_facts = [
+  "bmad-lanes: this project builds in parallel lanes, one ticket per lane worktree, coordinated by `.lanes/lanes` (AGENTS.md, section Lanes). To choose a ticket to start, use `.lanes/lanes ready`: `tickets.py next` in this worktree counts work that has not landed on main.",
+  "bmad-lanes: agents never approve, merge or arm auto-merge a pull request. The owner merges.",
+]
+
+[[rules]]
+id = "bmad-lanes-build-auto"
+match = "bmad-build-auto"
+surface = "workflow"
+
+[rules.workflow]
+activation_steps_append = [
+  """bmad-lanes: when the invocation names a ticket from the tree, make sure this lane holds it before step 1. Run `.lanes/lanes heartbeat`. If it exits 0 and `claim.ticket` is this ticket's ref, carry on. If it exits 0 holding another ticket, HALT with status `blocked` and blocking condition `lanes: this lane holds <that ticket>`. If it exits 3, run `.lanes/lanes claim <ref>` with the ticket's `ref` as `tickets.py find` prints it; the claim switches this worktree to the ticket's branch. If the claim exits 3, HALT with status `blocked` and the refusal's `reason` and `message` as the blocking condition; if it exits 4, HALT with blocking condition `lanes: the shared remote cannot be reached`. When the invocation names no ticket, skip this.""",
+]
+persistent_facts = [
+  "bmad-lanes: at the start of each step, run `.lanes/lanes heartbeat` to renew this lane's claim. An agent's claim lapses 30 minutes after its last renewal, and another lane may then take the ticket. If heartbeat exits 3 with reason `lost`, another lane holds the ticket now: HALT with status `blocked` and blocking condition `lanes: claim lost`.",
+]
+on_complete = """bmad-lanes: if the final status is `built`, run `.lanes/lanes land`. It pushes the branch and puts its pull request up for review; report the pull request from its `host.operations`. If it fails, report its message: the claim stays held, and running land again is safe. Never merge the pull request. If the final status is `blocked`, leave the claim alone and report that it lapses 30 minutes after the last heartbeat unless a person takes the ticket over."""
+
+[[rules]]
+id = "bmad-lanes-build"
+match = "bmad-build"
+surface = "workflow"
+
+[rules.workflow]
+activation_steps_append = [
+  """bmad-lanes: when the invocation names a ticket from the tree, make sure this lane holds it before step 1. A person is present in this skill, so the claim is a person's. Run `.lanes/lanes heartbeat`. If it exits 0 and `claim.ticket` is this ticket's ref, carry on. If it exits 3, run `.lanes/lanes claim <ref> --human` with the ticket's `ref` as `tickets.py find` prints it; the claim switches this worktree to the ticket's branch. If it holds another ticket, or the claim is refused (exit 3) or the remote cannot be reached (exit 4), tell the user what lanes said and stop until they decide. When the invocation names no ticket, skip this: a change without a ticket needs no claim.""",
+]
+on_complete = """bmad-lanes: if this build reached `built` on a ticket this lane holds (`.lanes/lanes heartbeat` shows it), offer `.lanes/lanes land` in place of creating a pull request by hand: it pushes the branch and puts its pull request up for review. Run it when the user agrees. Never merge the pull request."""
+
+[[rules]]
+id = "bmad-lanes-code-review"
+match = "bmad-code-review"
+surface = "workflow"
+
+[rules.workflow]
+on_complete = """bmad-lanes: if this review committed fixes on a branch whose claim is `landing` (`.lanes/lanes heartbeat` shows it), run `.lanes/lanes land` so its pull request gets them. Never merge the pull request."""
+
+[[rules]]
+id = "bmad-lanes-unattended"
+match = "bmad-agent-dev"
+surface = "workflow"
+
+[rules.workflow]
+unattended_before = """bmad-lanes: in this project the loop takes tickets from lanes. In step 1 of the loop, run `.lanes/lanes ready` instead of `tickets.py next`, and take the first ticket in `ready` whose `hitl` is false; honor its `plan_checkpoint` and `done_checkpoint` as step 2 says. Before starting its worker, run `.lanes/lanes claim <ticket>`; if the claim is refused, take the next ticket. Each run lands its own ticket when it reaches `built`. Run the loop in one lane worktree, one ticket at a time; for more lanes, start one loop in each lane's worktree."""
+unattended_after = """bmad-lanes: list each landed ticket's pull request from `.lanes/lanes status` (claims in state `landing`), and say the owner merges them. Agents never do."""

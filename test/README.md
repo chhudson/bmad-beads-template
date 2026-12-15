@@ -33,6 +33,8 @@ variable is stripped from the environment the tests run `lanes` in.
 | `acceptance/hitl.test.ts` | the human gates in ADR 0001's table: BMAD's `hitl`, `plan_checkpoint` and `done_checkpoint` reach every ticket, and only a person (`--human`) claims a `hitl` ticket |
 | `workflow.test.ts` | not in the conformance suite: the ticket-gate workflow the installer writes (`assets/github/workflows/lanes-gate.yml`), checked against GitHub's hardening rules, each check shown to catch a planted mistake, and run through `actionlint` when it is installed |
 | `installer.test.ts` | not in the conformance suite: `bmad-lanes install`, `update` and `protect` in a test world's checkout, `protect` against the fake GitHub |
+| `bmad-rules.test.ts` | not in the conformance suite: the installed `rules.toml` section passes BMAD's own `resolve_customization.py --check` for every customisable skill and resolves into the build skills and the dev agent; a team's rules survive; the `.gitattributes` line merges two lanes' `deferred-work.md` without a conflict, beside a control file that conflicts |
+| `proc.test.ts` | not in the conformance suite: a child process that exits without reading its input does not take lanes down |
 | `package.test.ts` | not in the conformance suite: the packed npm package, installed the way the gate's workflow installs it, and both binaries run from `node_modules` |
 | `github.test.ts` | not in the conformance suite: this provider's GitHub adapter, against a fake GitHub on 127.0.0.1 (`support/fake-github.ts`): `land`, the token rules, and the pull request list that ends a closed landing (ADR 0003) |
 | `acceptance/objectives.test.ts` | 6's pull request half and 7, upgrade path: `todo`, checked outside this suite |

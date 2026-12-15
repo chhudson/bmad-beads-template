@@ -2,8 +2,8 @@
  * `bmad-lanes install` and `update`: write the files a project needs and own them (ADR 0001,
  * "Distribution").
  *
- * Owned: the ticket-gate workflow, the `.lanes/lanes` command, and one marked section of
- * AGENTS.md. `.lanes/installed.json` records the version and a hash of what was written to each.
+ * Owned: the ticket-gate workflow and the `.lanes/lanes` command, whole; and one marked section
+ * each of AGENTS.md, BMAD's team rules (`_bmad/custom/rules.toml`) and `.gitattributes`. `.lanes/installed.json` records the version and a hash of what was written to each.
  * A later run rewrites an owned file only while it still matches that hash. One edited by hand,
  * or one at an owned path that bmad-lanes did not write, is refused unless `force` is set. If
  * anything is refused, nothing is written: a run changes everything it planned or nothing.
@@ -21,9 +21,17 @@ export const MANIFEST = ".lanes/installed.json";
 export const WORKFLOW = ".github/workflows/lanes-gate.yml";
 export const COMMAND = ".lanes/lanes";
 export const AGENTS = "AGENTS.md";
+export const RULES = "_bmad/custom/rules.toml";
+export const GITATTRIBUTES = ".gitattributes";
 const TICKETS_PY = "_bmad/method/scripts/tickets.py";
-const BEGIN = "<!-- bmad-lanes:begin (written by bmad-lanes; `bmad-lanes update` rewrites this section) -->";
-const END = "<!-- bmad-lanes:end -->";
+const NOTE = "written by bmad-lanes; `bmad-lanes update` rewrites this section";
+
+interface Markers {
+  begin: string;
+  end: string;
+}
+const HTML_MARKERS: Markers = { begin: `<!-- bmad-lanes:begin (${NOTE}) -->`, end: "<!-- bmad-lanes:end -->" };
+const HASH_MARKERS: Markers = { begin: `# bmad-lanes:begin (${NOTE})`, end: "# bmad-lanes:end" };
 
 export type Action = "create" | "update" | "unchanged" | "refused";
 
@@ -66,6 +74,11 @@ interface Item {
   /** What bmad-lanes writes: the file, or the section with its markers. */
   want: string;
   mode?: number;
+  markers?: Markers;
+}
+
+function asSection(body: string, m: Markers): string {
+  return `${m.begin}\n${body.trimEnd()}\n${m.end}\n`;
 }
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
@@ -78,20 +91,22 @@ async function items(version: string): Promise<Item[]> {
   return [
     { path: WORKFLOW, kind: "file", want: await asset("github/workflows/lanes-gate.yml", version) },
     { path: COMMAND, kind: "file", want: await asset("lanes.sh", version), mode: 0o755 },
-    { path: AGENTS, kind: "section", want: `${BEGIN}\n${(await asset("agents-section.md", version)).trimEnd()}\n${END}\n` },
+    { path: AGENTS, kind: "section", want: asSection(await asset("agents-section.md", version), HTML_MARKERS), markers: HTML_MARKERS },
+    { path: RULES, kind: "section", want: asSection(await asset("bmad-rules.toml", version), HASH_MARKERS), markers: HASH_MARKERS },
+    { path: GITATTRIBUTES, kind: "section", want: asSection(await asset("gitattributes", version), HASH_MARKERS), markers: HASH_MARKERS },
   ];
 }
 
-/** AGENTS.md's bmad-lanes section, with its markers, or undefined when it has none. */
-function section(text: string, path: string): { start: number; end: number; body: string } | undefined {
-  const begins = text.split(BEGIN).length - 1;
-  const ends = text.split(END).length - 1;
+/** A file's bmad-lanes section, with its markers, or undefined when it has none. */
+function section(text: string, path: string, m: Markers): { start: number; end: number; body: string } | undefined {
+  const begins = text.split(m.begin).length - 1;
+  const ends = text.split(m.end).length - 1;
   if (begins === 0 && ends === 0) return undefined;
   if (begins !== 1 || ends !== 1) throw new Failed("error", `${path} has ${begins} begin and ${ends} end markers of the bmad-lanes section; it needs one of each`);
-  const start = text.indexOf(BEGIN);
-  const endAt = text.indexOf(END);
+  const start = text.indexOf(m.begin);
+  const endAt = text.indexOf(m.end);
   if (endAt < start) throw new Failed("error", `${path}: the bmad-lanes section's end marker comes before its begin marker`);
-  let end = endAt + END.length;
+  let end = endAt + m.end.length;
   if (text[end] === "\n") end += 1;
   return { start, end, body: text.slice(start, end) };
 }
@@ -145,7 +160,7 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
   if (!existsSync(join(root, TICKETS_PY))) {
     throw new Failed("error", `BMAD 7 is not set up in ${root}: install it first (npx bmad-method install), then run bmad-lanes again`);
   }
-  for (const path of [WORKFLOW, COMMAND, AGENTS, MANIFEST]) await noSymlinks(root, path);
+  for (const path of [WORKFLOW, COMMAND, AGENTS, RULES, GITATTRIBUTES, MANIFEST]) await noSymlinks(root, path);
   const manifest = await readManifest(root);
   if (opts.mode === "update" && !manifest) throw new Failed("error", `bmad-lanes is not installed here (no ${MANIFEST}): run install`);
   const version = opts.version ?? VERSION;
@@ -156,7 +171,8 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
   for (const item of await items(version)) {
     const abs = join(root, item.path);
     const file = existsSync(abs) ? await readFile(abs, "utf8") : undefined;
-    const found = item.kind === "file" ? file : file === undefined ? undefined : section(file, item.path)?.body;
+    const markers = item.markers ?? HTML_MARKERS;
+    const found = item.kind === "file" ? file : file === undefined ? undefined : section(file, item.path, markers)?.body;
     const recorded = manifest?.owned[item.path];
     owned[item.path] = sha(item.want);
 
@@ -186,7 +202,7 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
     if (action === "create" || action === "update") {
       let text = item.want;
       if (item.kind === "section" && file !== undefined) {
-        const s = section(file, item.path);
+        const s = section(file, item.path, markers);
         text = s ? file.slice(0, s.start) + item.want + file.slice(s.end) : `${file.trimEnd()}\n\n${item.want}`;
       }
       writes.push({ path: item.path, text, ...(item.mode === undefined ? {} : { mode: item.mode }) });
