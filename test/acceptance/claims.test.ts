@@ -79,6 +79,19 @@ test("claims: after the holder's lease runs out, three lanes race to take over a
   assert.equal(claimOf(expectOk(await w.owner.lanes("status"), "status"), T.totals)?.lane, won.lane.id);
 });
 
+test("claims: two renewals from the same lane at once both succeed; only another lane's claim is lost", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  expectOk(await a.lanes("claim", T.totals), "claim");
+  // An agent renewing at a step while its session's hook renews in the background.
+  for (let round = 0; round < 3; round++) {
+    const both = await race([() => a.lanes("heartbeat"), () => a.lanes("heartbeat")]);
+    for (const r of both) assert.equal(expectOk(r, "heartbeat").claim.ticket, T.totals, `round ${round}`);
+  }
+  assert.match(claimOf(expectOk(await w.owner.lanes("status"), "status"), T.totals)?.lane ?? "", /\/agent-a$/);
+});
+
 test("claims: a lane that holds nothing has nothing to renew, release or land", TIMEOUT, async (t) => {
   const w = await World.create();
   t.after(() => w.dispose());

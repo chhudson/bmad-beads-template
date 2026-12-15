@@ -92,14 +92,40 @@ function lost(mine: StoredClaim, cur: StoredClaim | undefined): Refused {
   return new Refused("lost", `this lane no longer holds ${mine.initiative} ${mine.ticket}${by}`);
 }
 
-/** This lane's claim, checked against the remote: missing is no-claim, moved is lost. */
+/**
+ * This lane's claim, checked against the remote: missing is no-claim, moved by another lane is
+ * lost. Moved by this lane is still this lane's: a lane's agent and its session's background
+ * renewal can both write, and the one that read first then finds the other's commit on the ref.
+ * That commit is adopted as this lane's own.
+ */
 async function heldByMe(lane: Lane): Promise<StoredClaim> {
   const mine = await readMine(lane);
   if (!mine || mine.state === "released") throw new Refused("no-claim", "this lane holds no claim");
   await sync(lane);
   const cur = (await readAll(lane)).find((c) => c.ref === mine.ref);
-  if (!cur || cur.sha !== mine.sha) throw lost(mine, cur);
-  return mine;
+  if (cur && cur.sha === mine.sha) return mine;
+  if (cur && cur.lane === lane.id && cur.state !== "released") {
+    await setMine(lane, cur.sha);
+    return cur;
+  }
+  throw lost(mine, cur);
+}
+
+/**
+ * Writes the next record of this lane's claim, `next(current)`, and retries when another process
+ * of the same lane moved the claim first. A claim taken by another lane is `lost`.
+ */
+async function writeMine(lane: Lane, next: (mine: StoredClaim) => ClaimRecord | null): Promise<{ mine: StoredClaim; rec: ClaimRecord }> {
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    const mine = await heldByMe(lane);
+    const rec = next(mine);
+    if (rec === null) return { mine, rec: mine };
+    const sha = await write(lane, mine.ref, mine.sha, rec);
+    if (sha === "rejected") continue; // moved meanwhile: heldByMe says by whom
+    await setMine(lane, rec.state === "released" ? null : sha);
+    return { mine, rec };
+  }
+  throw new Failed("error", "this lane's claim kept changing while it was being written; try again");
 }
 
 export function capabilities(): CapabilitiesOutput {
@@ -259,29 +285,20 @@ async function switchTo(lane: Lane, branch: string, main: string): Promise<void>
 
 export async function heartbeat(cwd: string, opts: { ttl?: number | undefined }): Promise<HeartbeatOutput> {
   const lane = await openLane(cwd);
-  const mine = await heldByMe(lane);
-  const now = Date.now();
-  if (mine.state === "landing") {
-    const v = view(mine, false, now);
-    if (v) return { ok: true, verb: "heartbeat", claim: v };
-  }
-  const ttl = opts.ttl ?? mine.ttl ?? AGENT_TTL;
-  const rec = successor(mine, now, { kind: "renew", state: "held", expires: iso(now + ttl * 1000), ttl });
-  const sha = await write(lane, mine.ref, mine.sha, rec);
-  if (sha === "rejected") throw lost(mine, undefined);
-  await setMine(lane, sha);
-  const v = view(rec, false, now);
+  const { rec } = await writeMine(lane, (mine) => {
+    if (mine.state === "landing") return null; // a landing claim does not lapse: nothing to renew
+    const now = Date.now();
+    const ttl = opts.ttl ?? mine.ttl ?? AGENT_TTL;
+    return successor(mine, now, { kind: "renew", state: "held", expires: iso(now + ttl * 1000), ttl });
+  });
+  const v = view(rec, false, Date.now());
   if (!v) throw new Failed("error", "a renewed claim has no view");
   return { ok: true, verb: "heartbeat", claim: v };
 }
 
 export async function release(cwd: string): Promise<ReleaseOutput> {
   const lane = await openLane(cwd);
-  const mine = await heldByMe(lane);
-  const rec = successor(mine, Date.now(), { kind: "release", state: "released", expires: null, ttl: null });
-  const sha = await write(lane, mine.ref, mine.sha, rec);
-  if (sha === "rejected") throw lost(mine, undefined);
-  await setMine(lane, null);
+  const { rec } = await writeMine(lane, (mine) => successor(mine, Date.now(), { kind: "release", state: "released", expires: null, ttl: null }));
   return { ok: true, verb: "release", released: { initiative: rec.initiative, ticket: rec.ticket, generation: rec.generation } };
 }
 
@@ -307,15 +324,10 @@ export async function land(cwd: string): Promise<LandOutput> {
     title: `${mine.title ?? mine.branch} (${mine.initiative} ${mine.ticket})`,
     body: `Ticket ${mine.ticket} of ${mine.initiative}, from lane ${mine.lane}.\n\nOpened by \`lanes land\`. The ticket gate checks it; the owner merges.\n`,
   });
-  const now = Date.now();
-  let rec: ClaimRecord = mine;
-  if (mine.state !== "landing" || mine.head !== head) {
-    rec = successor(mine, now, { kind: "land", state: "landing", expires: null, ttl: null, head });
-    const sha = await write(lane, mine.ref, mine.sha, rec);
-    if (sha === "rejected") throw lost(mine, undefined);
-    await setMine(lane, sha);
-  }
-  const v = view(rec, false, now);
+  const { rec } = await writeMine(lane, (cur) =>
+    cur.state === "landing" && cur.head === head ? null : successor(cur, Date.now(), { kind: "land", state: "landing", expires: null, ttl: null, head }),
+  );
+  const v = view(rec, false, Date.now());
   if (!v) throw new Failed("error", "a landing claim has no view");
   return { ok: true, verb: "land", claim: v, head, host: { adapter: host.name, operations } };
 }
