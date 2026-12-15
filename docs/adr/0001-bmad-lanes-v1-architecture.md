@@ -65,6 +65,10 @@ Coordination is one command-line contract, `lanes <verb>`, with JSON output and 
 
 Claims, readiness and events use only git, so they work against any single authoritative git remote. Six operations touch the host: open a draft pull request, mark it ready, arm auto-merge, post a status check, list pull requests, and protect the main branch at setup. v1 builds the GitHub version only, and builds no provider switching until a second provider exists. Peer-to-peer hosts cannot give one authoritative remote, so they are out of scope.
 
+The installer, the `lanes` command and the plugin are one TypeScript codebase in strict mode, published as one npm package that runs on Node 22 or later, which BMAD 7 already requires. One language lets the three share code, and the types of the contract's JSON output become the specification that add-on providers and the conformance suite check against. Startup time does not decide it: on the development machine Node starts a script in about 30 ms, and a claim spends about 1.8 s waiting on GitHub.
+
+BMAD's `tickets.py` stays as BMAD ships it. `lanes` runs it through `uv`, as BMAD's own skills do, and validates its JSON output against typed schemas at the boundary, so a change in a new BMAD release fails loudly instead of being misread. The weekly upstream canary runs the same check against BMAD's latest release.
+
 ### Visibility
 
 The pull request list is the board: a draft means held, ready for review means waiting to land, merged means landed. `lanes status` reads the claim refs and is the authoritative view. There is no GitHub Issues mirror in v1. This answers #87's open question 2.
@@ -100,7 +104,6 @@ The repository, the npm package and the marketplace are all named `bmad-lanes`; 
 - In a workspace of several repositories, which repository holds the claim refs, and what "landed" means when one story's pull requests span repositories.
 - Where `done` is written. Dependents unblock at `built`; only epic gates wait for `done`.
 - The claim length for a human lane.
-- Whether the `lanes` command stays Python run through `uv` inside the npm package (the spikes are Python, and BMAD's own scripts run this way), or moves to Node.
 - Whether a hookify guard that blocks merge and approve commands in agent sessions ships in v1 or later.
 - Whether `raw.githubusercontent.com` links follow the rename; test on a throwaway repository first.
 
@@ -116,6 +119,9 @@ The repository, the npm package and the marketplace are all named `bmad-lanes`; 
 | GitLab, self-hosted Forgejo, Rust-based hosts (Tangled, Radicle) | GitHub for now, behind the six-operation host adapter. GitLab is the strongest alternative; Radicle cannot give atomic claims |
 | keeping the template repository | replaced by the installer and plugin |
 | a separate agent identity (spikes 3 and 4) | deferred until a second person or an unattended agent joins |
+| Python for the `lanes` command | rejected: `npx` makes the installer JavaScript regardless, so Python would mean two languages, and Python scripts shipped inside an npm package |
+| Rust or Go for the `lanes` command | rejected: their advantage is a binary that needs no runtime, but BMAD already guarantees Node and `uv`. Shipping a native binary through npm means one package per platform (Biome publishes eight) built in a CI matrix, or a download at install time that fails under `--ignore-scripts` |
+| porting BMAD's `tickets.py` to TypeScript, Rust or Go | rejected: it is BMAD's code (3,967 lines at v7.2.1), BMAD shipped five releases in its first nine days, and readiness is trustworthy precisely because it is BMAD's own rule unchanged. A port would fork that rule and need every upstream change re-implemented. `tickets.py next` answers in about 134 ms, so speed gives no reason either |
 
 ## Objectives and their tests
 
