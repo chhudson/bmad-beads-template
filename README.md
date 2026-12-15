@@ -324,16 +324,18 @@ the base: see [Add to an existing repo](#add-to-an-existing-repo).
 
 ## Status
 
-Validated against BMAD Method **6.12.4** and beads **1.3.1** (Oct 2026) by the upstream
+Validated against BMAD Method **6.12.4** and beads **1.4.0** (Dec 2026) by the upstream
 canary (`scripts/canary.py`): a fresh bootstrap, BMAD's own `sprint_plan.py` writing
 `sprint-status.yaml`, then import → claim guard → review → done → milestone cascade, with
 BMAD's `validate` accepting the result. The run on 6.12.0 / 1.3.0 (Sep 2026) caught one bd 1.3
-change (a bead can only be closed by its assignee), which the bridge now handles. The full dogfood
+change (a bead can only be closed by its assignee), which the bridge now handles. bd 1.4 changed
+nothing the bridge reads, but it refuses a database an older bd made until someone migrates it
+(see UPGRADING.md); `doctor` fails on that, and the bridge reports it in one line. The full dogfood
 cycles, two of them on a real project with a cold agent in round two, ran in Aug 2026 on BMAD
 6.11.0 / beads 1.2.2.
 
 `bootstrap.sh` installs the newest BMAD 6 and the newest bd unless you pin them
-(`BMAD_VERSION=6.12.4 BD_VERSION=1.3.1 bash scripts/bootstrap.sh`), and `doctor` warns when the
+(`BMAD_VERSION=6.12.4 BD_VERSION=1.4.0 bash scripts/bootstrap.sh`), and `doctor` warns when the
 installed pair differs from the validated one. BMAD 7 (Nov 2026) retires `epics.md` and
 `sprint-status.yaml`, so bootstrap refuses it until the bridge supports it (#77). The canary
 re-runs weekly in CI on the pair bootstrap installs and opens an issue when it fails; a second

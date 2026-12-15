@@ -1,0 +1,9 @@
+This database is at schema v66; this bd release uses schema v74.
+bd no longer upgrades a database automatically (see the release notes).
+
+  To upgrade this database (one-way; older bd releases cannot read it):
+      bd migrate schema
+
+  To keep the current schema, keep using the bd release that created it.
+
+  Scripted/CI consent: BD_ALLOW_MIGRATE=1 bd <command>
