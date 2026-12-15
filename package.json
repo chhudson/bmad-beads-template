@@ -1,7 +1,6 @@
 {
   "name": "bmad-lanes",
-  "version": "0.0.0",
-  "private": true,
+  "version": "1.0.0",
   "description": "Coordination for people and coding agents building from one BMAD 7 plan in parallel lanes",
   "license": "MIT",
   "type": "module",
