@@ -1,6 +1,6 @@
 # ADR 0004: v0's updater is kept off v1 by the shape of its tags, and v0.5.2 follows 1.0
 
-- Status: proposed (2026-12-15)
+- Status: accepted (2026-12-15)
 - Amends: ADR 0001, "Consequences", the bullet on v0.5.2
 - Evidence: spike 6 in the private spikes repository (`spikes/06-upgrade-rehearsal/transcript-side-checks.md`): two dry runs of a real v0.5.0 project's updater against a scratch clone of this repository.
 
