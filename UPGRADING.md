@@ -172,7 +172,7 @@ beads the upgrade made obsolete; they stay in the archive.
 
 Backlog entries are not in the active initiative, so plain `.lanes/lanes ready` does not list
 them. `.lanes/lanes ready --initiative backlog` does, and `claim <id> --initiative backlog`
-claims one.
+claims one. The Lanes section bmad-lanes writes into AGENTS.md tells agents so.
 
 Put the memories that are still true in a committed file, such as `docs/memory.md`, and load it
 through a rule of your own in `_bmad/custom/rules.toml`, outside the bmad-lanes section:

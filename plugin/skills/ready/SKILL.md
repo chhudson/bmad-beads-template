@@ -3,7 +3,9 @@ description: List the BMAD tickets ready to start in this bmad-lanes project, an
 ---
 
 Run `.lanes/lanes ready` at the top of this worktree. Add `--initiative <folder>` only when the
-user names an initiative. It prints one JSON object.
+user names an initiative, or `--initiative backlog` when they ask about the backlog: work kept
+outside the plan, such as discovered work and deferred findings, which the plain command does not
+list. It prints one JSON object.
 
 Report it briefly:
 

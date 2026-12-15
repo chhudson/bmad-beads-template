@@ -12,7 +12,9 @@ becomes the end of the lane's id, so it must be unique on this machine.
 
 1. `.lanes/lanes ready` lists the tickets ready to start on origin/main that no lane holds.
    Never read readiness with `tickets.py next` in your own worktree: it counts work that has not
-   landed yet.
+   landed yet. Work kept outside the plan, in BMAD's `backlog/` (discovered work, deferred
+   findings), is listed only by `.lanes/lanes ready --initiative backlog`; claim one of those with
+   `--initiative backlog` as well.
 2. `.lanes/lanes claim <ticket>` claims one, such as `1.2`, and switches the worktree to the
    ticket's branch, `<epic>/<id>-<slug>`. Build only a ticket you hold. If the claim is refused,
    pick another ticket: `held` means another lane has it, `not-ready` means its prerequisites
