@@ -1,12 +1,16 @@
-# Upstream canary. bootstrap.sh installs BMAD and bd at @latest, so a new project can get a
-# pair nobody has tested. Weekly, this bootstraps a throwaway project from the template against
-# @latest and drives one story lifecycle through the bridge (scripts/canary.py), with BMAD's
-# own sprint_plan.py writing sprint-status.yaml. A scheduled failure opens (or comments on)
+# Upstream canary. bootstrap.sh installs the newest BMAD 6 and the newest bd, so a new project can
+# get a pair nobody has tested. Weekly, this bootstraps a throwaway project from the template with
+# bootstrap's defaults and drives one story lifecycle through the bridge (scripts/canary.py), with
+# BMAD's own sprint_plan.py writing sprint-status.yaml. A scheduled failure opens (or comments on)
 # one issue.
 #
-# Also runs on PRs that touch what it exercises, against the BMAD that bootstrap.sh installs by
-# default (BMAD 6 while #77 is open), and by hand with a chosen pair (Actions → upstream canary →
-# Run workflow). Not a required check.
+# The weekly run also tries BMAD @latest, in a second job that is allowed to fail and files
+# nothing. Until the bridge supports BMAD 7 (#79), bootstrap refuses it and that job stops there.
+# It is a separate job because a run on @latest alone stops at that refusal before canary.py
+# runs, so it never tested a new bd (#77).
+#
+# Also runs on PRs that touch what it exercises, with bootstrap's defaults, and by hand with a
+# chosen pair (Actions → upstream canary → Run workflow). Not a required check.
 #
 # In a project made from the template, the weekly run is opt-in, so a client repo doesn't start
 # filing issues against itself: set the repository variable UPSTREAM_CANARY to `on`
@@ -20,8 +24,8 @@ on:
   workflow_dispatch:
     inputs:
       bmad_version:
-        description: bmad-method version
-        default: latest
+        description: bmad-method version (empty for what bootstrap.sh installs)
+        default: ""
       bd_version:
         description: "@beads/bd version"
         default: latest
@@ -36,14 +40,22 @@ permissions:
 jobs:
   canary:
     if: github.event_name != 'schedule' || github.repository == 'chhudson/bmad-beads-template' || vars.UPSTREAM_CANARY == 'on'
+    # A job-level `if` is evaluated before the matrix exists, so the @latest job is added here
+    # rather than skipped there.
+    strategy:
+      fail-fast: false
+      matrix:
+        bmad: ${{ fromJSON(github.event_name == 'schedule' && '["default", "latest"]' || '["default"]') }}
+    continue-on-error: ${{ matrix.bmad == 'latest' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
       issues: write
     env:
-      # Empty on a PR, so bootstrap.sh's own default applies and the PR tests what it ships.
-      BMAD_VERSION: ${{ inputs.bmad_version || (github.event_name == 'schedule' && 'latest' || '') }}
+      # Empty unless a manual run names a version, so bootstrap.sh's own default applies and the
+      # run tests what it ships.
+      BMAD_VERSION: ${{ matrix.bmad == 'latest' && 'latest' || inputs.bmad_version }}
       BD_VERSION: ${{ inputs.bd_version || 'latest' }}
       PROJECT: ${{ github.workspace }}/../canary-project
       # bd's anonymous usage metrics (SECURITY.md): nothing a throwaway runner should send.
@@ -79,7 +91,7 @@ jobs:
           bd config get dolt.local-only --json | jq -e '.value == "true"'
           bd dolt push
       - name: Open or update the canary issue
-        if: failure() && github.event_name == 'schedule'
+        if: failure() && github.event_name == 'schedule' && matrix.bmad == 'default'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

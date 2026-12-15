@@ -210,7 +210,8 @@ an *export* for viewers and migration, not the source of truth; the template doe
   can get a pair nobody has tested. It stays on BMAD 6 because 7 retires `epics.md` and
   `sprint-status.yaml` (#77). `VALIDATED` in `bmad_beads.py` names the last pair the canary passed
   on; `doctor` warns on any other. The weekly `upstream canary` workflow runs `scripts/canary.py`
-  against `@latest` and opens an issue on failure. Pin with `BMAD_VERSION` / `BD_VERSION` when
+  on the pair bootstrap installs and opens an issue on failure. A second job tries BMAD `@latest`
+  and is allowed to fail until the bridge supports BMAD 7 (#79). Pin with `BMAD_VERSION` / `BD_VERSION` when
   a team wants the tested pair. bd 1.3 is the minimum: `claim` uses `--if-assignee`, and `sync`
   closes a done story as its assignee because 1.3 refuses anyone else.
 - **Epic-level dependencies cost edges.** "Epic 2 depends on Epic 1" is |E1| + |E2| edges via
