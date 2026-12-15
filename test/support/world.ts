@@ -48,7 +48,8 @@ const AGENT_SCRIPT = fileURLToPath(new URL("./agent.ts", import.meta.url));
 function isolatedEnv(root: string): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const [k, v] of Object.entries(process.env)) {
-    if (!k.startsWith("GIT_") && !k.startsWith("LANES_")) env[k] = v;
+    // Nothing of the developer's git, lanes or GitHub setup leaks in: no test may reach GitHub.
+    if (!/^(GIT_|LANES_|GH_|GITHUB_)/.test(k)) env[k] = v;
   }
   env["GIT_CONFIG_NOSYSTEM"] = "1";
   env["GIT_CONFIG_GLOBAL"] = join(root, "gitconfig");

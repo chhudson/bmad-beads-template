@@ -75,6 +75,7 @@ function successor(prev: ClaimRecord, now: number, change: Pick<ClaimRecord, "ki
     branch: prev.branch,
     port: prev.port,
     human: prev.human,
+    ...(prev.title === undefined ? {} : { title: prev.title }),
     generation: prev.generation + 1,
     at: iso(now),
     ...change,
@@ -178,6 +179,7 @@ export async function claim(
       branch: laneBranch(row.epic, row.ref, row.title),
       port: renewing ? cur.port : portFor(lane.id, taken),
       human: opts.human,
+      title: row.title,
       ...(takeover ? { from: takeover.from } : {}),
     };
     const sha = await write(lane, ref, cur?.sha ?? null, rec);
@@ -276,6 +278,14 @@ export async function land(cwd: string): Promise<LandOutput> {
     throw new Failed(/rejected|non-fast-forward|fetch first/i.test(pushed.stderr) ? "error" : "unreachable", `cannot push ${mine.branch}: ${why}`);
   }
   const head = await lane.git.out(["rev-parse", "HEAD"]);
+  // The pull request goes up for review before the claim says so: if the host refuses, the
+  // claim stays held and running land again is safe.
+  const operations = await host.land(lane, {
+    branch: mine.branch,
+    base: MAIN,
+    title: `${mine.title ?? mine.branch} (${mine.initiative} ${mine.ticket})`,
+    body: `Ticket ${mine.ticket} of ${mine.initiative}, from lane ${mine.lane}.\n\nOpened by \`lanes land\`. The ticket gate checks it; the owner merges.\n`,
+  });
   const now = Date.now();
   let rec: ClaimRecord = mine;
   if (mine.state !== "landing" || mine.head !== head) {
@@ -286,7 +296,7 @@ export async function land(cwd: string): Promise<LandOutput> {
   }
   const v = view(rec, false, now);
   if (!v) throw new Failed("error", "a landing claim has no view");
-  return { ok: true, verb: "land", claim: v, head, host: { adapter: host.name, operations: await host.land(mine.branch, head) } };
+  return { ok: true, verb: "land", claim: v, head, host: { adapter: host.name, operations } };
 }
 
 /** The tickets whose work is on main, as `<initiative>/<ticket>`, for the initiatives given. */

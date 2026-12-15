@@ -19,7 +19,8 @@ caches `tickets.py`'s one dependency in uv. Later runs are offline.
 Every test builds its own world in a temporary folder: a bare repository as the shared remote,
 the owner's checkout with BMAD and a two-initiative plan (`support/fixture.ts`), lanes as
 linked worktrees, other machines as separate clones, and CI runners as fresh clones with no
-personal config. Nothing reaches a forge: `LANES_HOST=none`.
+personal config. Nothing reaches a forge: `LANES_HOST=none`, and every `GH_*` and `GITHUB_*`
+variable is stripped from the environment the tests run `lanes` in.
 
 | File | #87 objective (ADR 0001, "Objectives and their tests") |
 |---|---|
@@ -30,6 +31,7 @@ personal config. Nothing reaches a forge: `LANES_HOST=none`.
 | `acceptance/gate.test.ts` | 5, ordered landing |
 | `acceptance/contract.test.ts` | 6, visibility (the `lanes status` half); 9, add-on seam |
 | `acceptance/hitl.test.ts` | the human gates in ADR 0001's table: BMAD's `hitl`, `plan_checkpoint` and `done_checkpoint` reach every ticket, and only a person (`--human`) claims a `hitl` ticket |
+| `github.test.ts` | not in the conformance suite: this provider's GitHub adapter, against a fake GitHub on 127.0.0.1 (`support/fake-github.ts`) |
 | `acceptance/objectives.test.ts` | 6's pull request half and 7, upgrade path: `todo`, checked outside this suite |
 
 Objective 4 (parallel lanes) is in the scenario: ports, worktrees, and a conflict confined to

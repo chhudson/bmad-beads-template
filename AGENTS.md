@@ -16,9 +16,10 @@ definition of done, and the conformance suite every add-on provider must pass. W
 to make it pass is a design change: say so, and say why.
 
 Step 4 is under way. The `lanes` command (`src/`) passes the suite: claims, readiness, status,
-events and the ticket gate, in plain git. Still to build: the GitHub host adapter, the workflow
-that makes the gate a required check, the BMAD 7 overrides and `rules.toml`, the installer, and
-the `AGENTS.md` section it writes into projects.
+events and the ticket gate, in plain git; and `land` opens or readies the lane's pull request on
+GitHub. Still to build: the rest of the GitHub adapter (status checks, the pull request list,
+protecting main), the workflow that makes the gate a required check, the BMAD 7 overrides and
+`rules.toml`, the installer, and the `AGENTS.md` section it writes into projects.
 
 ## Rules
 

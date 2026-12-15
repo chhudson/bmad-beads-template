@@ -38,6 +38,8 @@ export interface ClaimRecord {
   branch: string;
   port: number;
   human: boolean;
+  /** The ticket's title when it was claimed; absent in records written before it was kept. */
+  title?: string;
   from?: string;
   head?: string;
 }

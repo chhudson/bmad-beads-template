@@ -13,6 +13,14 @@ and the workflows they ship. Problems in BMAD Method itself belong to
 v0.x (BMAD 6 and beads) is maintained on the `v0` branch. Its `SECURITY.md` lists what the
 template runs without asking.
 
+## The GitHub token
+
+`lanes land` calls GitHub's API with a token from `GH_TOKEN`, else `GITHUB_TOKEN` (set in GitHub
+Actions), else `gh auth token`, which reads the token `gh` keeps in the system keychain. It asks
+`gh` only when it talks to the API of the host `origin` points at. When `GITHUB_API_URL` names
+another API, a token must be given explicitly, so a stored token is never sent to an address
+someone configured. `LANES_HOST=none` makes `lanes` call no API at all.
+
 ## What claims and the ticket gate guarantee
 
 Claims coordinate lanes that cooperate. They do not authenticate anyone. A claim is a ref under
