@@ -33,6 +33,11 @@ export const WORKTREES = ".lanes/worktrees";
 /** The first line after the shebang of the per-clone hook that runs GUARD; how it is recognised. */
 const SHIM_MARK = "# bmad-lanes pre-push shim";
 const TICKETS_PY = "_bmad/method/scripts/tickets.py";
+/**
+ * Claude Code's import of AGENTS.md: `@AGENTS.md` at the start of a line or after a space. A file
+ * that only names AGENTS.md, or shows the import inside a code span, imports nothing.
+ */
+const IMPORTS_AGENTS = /(?:^|\s)@(?:\.\/)?AGENTS\.md(?=\s|$)/m;
 const NOTE = "written by bmad-lanes; `bmad-lanes update` rewrites this section";
 
 interface Markers {
@@ -223,8 +228,10 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
 
   const notes: string[] = [];
   const claude = join(root, "CLAUDE.md");
-  if (existsSync(claude) && !(await readFile(claude, "utf8")).includes("AGENTS.md")) {
-    notes.push("CLAUDE.md does not mention AGENTS.md, and Claude Code reads AGENTS.md only when there is no CLAUDE.md: add a line `@AGENTS.md` to CLAUDE.md");
+  if (existsSync(claude) && !IMPORTS_AGENTS.test(await readFile(claude, "utf8"))) {
+    notes.push(
+      "CLAUDE.md does not import AGENTS.md, and Claude Code reads AGENTS.md only when there is no CLAUDE.md, so its Lanes section does not reach Claude: add a line `@AGENTS.md` to CLAUDE.md, or, if AGENTS.md is too large to load in every session, a line telling Claude to read its Lanes section before claiming, building or landing a ticket",
+    );
   }
   const refused = changes.filter((c) => c.action === "refused");
   const result: InstallResult = { ok: refused.length === 0, version, root, dryRun: opts.dryRun, changes, notes };

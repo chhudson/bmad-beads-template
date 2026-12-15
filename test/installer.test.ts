@@ -171,6 +171,22 @@ test("install: notes when CLAUDE.md would hide AGENTS.md from Claude Code", TIME
   assert.ok(r.json.notes?.some((n) => n.includes("@AGENTS.md")), JSON.stringify(r.json.notes));
 });
 
+test("install: a CLAUDE.md that names AGENTS.md without importing it still gets the note", TIMEOUT, async (t) => {
+  // Found migrating a real v0.5 project: its CLAUDE.md said "`AGENTS.md` carries a generated copy
+  // of the kernel" and imported nothing, so the Lanes section never reached Claude.
+  const { o } = await fresh(t);
+  const noted = async (claude: string): Promise<boolean> => {
+    await o.write("CLAUDE.md", claude);
+    const r = await bmadLanes(o, "install");
+    assert.equal(r.code, 0, JSON.stringify(r.json));
+    return r.json.notes?.some((n) => n.includes("@AGENTS.md")) ?? false;
+  };
+  assert.equal(await noted("# Project\n\n`AGENTS.md` carries a generated copy of the kernel.\n"), true, "a mention in prose");
+  assert.equal(await noted("# Project\n\nAdd `@AGENTS.md` here one day.\n"), true, "an import written inside a code span");
+  assert.equal(await noted("# Project\n\n@AGENTS.md\n"), false, "an import on its own line");
+  assert.equal(await noted("# Project\nRead this first: @AGENTS.md\n"), false, "an import inside a line");
+});
+
 test("install: never writes through a symlink, even with --force", TIMEOUT, async (t) => {
   const { w, o } = await fresh(t);
   const outside = join(w.root, "outside");
