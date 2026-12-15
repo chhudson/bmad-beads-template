@@ -40,6 +40,19 @@ check is bound to the GitHub Actions app, so only the gate's own workflow job sa
 commit status anyone with push access posts under that name. Checks you add with
 `--require-check` accept any source, since your CI may not be Actions.
 
+## What the Claude Code plugin runs
+
+The `lanes` plugin (`plugin/`) has two hooks. At session start, and at most once every 10 minutes
+after a tool call, in the background, each renews the claim of the lane the session is in: a
+push to the shared remote. They act only in a checkout that has `.lanes/installed.json`, and they
+never run a file from the checkout: a plugin hook runs in every session, in any repository, so a
+repository's own `.lanes/lanes` would decide what runs. They read the pinned bmad-lanes version
+from `.lanes/installed.json`, as data, and run that release through `npx` from a folder outside
+the checkout, where a planted `.npmrc` cannot pick npm's registry. The skills pre-approve no
+command, so your permission settings decide what Claude may run from them; to let Claude run the
+project's `.lanes/lanes` without asking in a project you trust, allow `Bash(.lanes/lanes *)` in
+that project's settings.
+
 ## The GitHub token
 
 `lanes land`, `lanes ready` and `status` (for the pull request list), and `bmad-lanes protect` call GitHub's API, and send a token only where it belongs:

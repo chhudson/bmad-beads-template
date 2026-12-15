@@ -23,6 +23,10 @@ what loads it: Claude Code reads `AGENTS.md` on its own only when there is no `C
   writes into projects: the ticket-gate workflow, `.lanes/lanes`, and the sections for AGENTS.md,
   BMAD's `_bmad/custom/rules.toml` and `.gitattributes`. A rule may set only keys the target
   skill's `customize.toml` exposes; `test/bmad-rules.test.ts` runs BMAD's own `--check` on them.
+- Plugin: `plugin/` is the Claude Code plugin `lanes` (skills, and hooks in TypeScript that Node
+  runs directly), listed by the marketplace in `.claude-plugin/marketplace.json`. Its version
+  stays equal to the package's. `claude plugin validate --strict plugin` checks it. Hooks never
+  run a file from the checkout; skills pre-approve no command.
 - Contract: `src/contract.ts` is the specification of `lanes <verb>`. Change it only together
   with the suite.
 - Conventions: `docs/references/README.md` is the manifest of vendored standards and library

@@ -21,8 +21,8 @@ request, and the open pull request list ends a `landing` claim whose pull reques
 (ADR 0003). `npx bmad-lanes install` writes into a project the gate's workflow, `.lanes/lanes`,
 a pre-push guard, and sections of AGENTS.md, BMAD's `rules.toml` (so the build skills claim,
 renew and land), `.gitattributes` and `.gitignore`. `bmad-lanes protect` makes the gate a
-required check on main, and `bmad-lanes lane <name>` makes a lane worktree. Still to build: the
-Claude Code plugin, and publishing to npm. The release steps, the rename included, are in
+required check on main, and `bmad-lanes lane <name>` makes a lane worktree. The Claude Code
+plugin `lanes` is in `plugin/`. Still to do: publishing to npm. The release steps, the rename included, are in
 `docs/release-checklist.md`.
 
 ## Rules

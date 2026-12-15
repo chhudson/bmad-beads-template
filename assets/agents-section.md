@@ -30,6 +30,8 @@ and lands it at `built`; `bmad-build` claims as a person and offers to land; the
 unattended loop takes its tickets from `.lanes/lanes ready`.
 
 `.lanes/lanes status` shows every claim, and `.lanes/lanes events` the history of all of them.
+With the `lanes` plugin for Claude Code, a session also renews its lane's claim on its own, and
+starts by saying which ticket the lane holds.
 
 ### Rules
 

@@ -1,0 +1,29 @@
+{
+  "description": "bmad-lanes: tell Claude which ticket this lane holds at session start, and keep the lane's claim renewed while it works",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.ts\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/renew.ts\"",
+            "async": true,
+            "timeout": 90
+          }
+        ]
+      }
+    ]
+  }
+}

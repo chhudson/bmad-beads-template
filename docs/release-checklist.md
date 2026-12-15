@@ -32,9 +32,12 @@ owner's to do; agents prepare and report.
    with the newest tag (`git ls-remote https://github.com/<owner>/<action> 'refs/tags/v*'`),
    and keep the version comment beside the SHA.
 8. Run `npm test` and `npm run typecheck`.
-9. Set the version in `package.json`; for the first release, also remove `"private": true`.
+9. Set the version in `package.json`, `plugin/.claude-plugin/plugin.json` and the plugin's entry
+   in `.claude-plugin/marketplace.json`; a test fails when they differ. For the first release,
+   also remove `"private": true`.
 10. Land `v1` on `main` through one pull request (first release), tag `v<version>`, and run
-    `npm publish`.
+    `npm publish`. `claude plugin tag plugin` adds the plugin's own tag, `lanes--v<version>`,
+    after checking that the manifest and the marketplace entry agree.
 11. On a real project, run `npx bmad-lanes@<version> install`, then `protect` once the workflow
     is on main. GitHub's docs did not say whether a personal account can use rulesets on a
     private repository; if `protect` is refused there, record GitHub's message here.

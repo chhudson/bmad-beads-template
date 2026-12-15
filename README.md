@@ -5,6 +5,10 @@ Coordination for a few people and coding agents building from one
 a git worktree. A lane claims a ticket with a compare-and-swap ref on the shared remote, reads
 readiness from BMAD's own `tickets.py` on `origin/main`, and lands through a pull request.
 
+A Claude Code plugin, `lanes`, adds `/lanes:` skills and keeps a lane's claim renewed while
+Claude works. Once v1 is on main: `/plugin marketplace add chhudson/bmad-beads-template`, then
+`/plugin install lanes@bmad-lanes`.
+
 **Status: in development on the `v1` branch. Nothing here is released yet.** The design is
 [ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md); the plan and its progress are in
 [issue #87](https://github.com/chhudson/bmad-beads-template/issues/87).
