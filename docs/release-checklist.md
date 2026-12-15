@@ -50,7 +50,9 @@ owner's to do; agents prepare and report.
    this template" and v0's `new_project.py` on GitHub (`gh repo create --template`). It does
    not end the local path: `new_project.py --local` and v0's README clone the default branch
    with `git clone --depth 1`, so once step 10 puts v1 on main they copy bmad-lanes' source
-   and then stop at the missing `scripts/bootstrap.sh`.
+   and then stop at the missing `scripts/bootstrap.sh`. v0.5.2 (step 11) closes that path:
+   its `new_project.py` stops with a pointer to bmad-lanes when given this repository under
+   either name, and its README drops the by-hand clone. Earlier releases' copies still clone.
 
 ## Every release
 
