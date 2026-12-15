@@ -29,6 +29,7 @@ personal config. Nothing reaches a forge: `LANES_HOST=none`.
 | `acceptance/claims.test.ts` | 2, atomic claims |
 | `acceptance/gate.test.ts` | 5, ordered landing |
 | `acceptance/contract.test.ts` | 6, visibility (the `lanes status` half); 9, add-on seam |
+| `acceptance/hitl.test.ts` | the human gates in ADR 0001's table: BMAD's `hitl`, `plan_checkpoint` and `done_checkpoint` reach every ticket, and only a person (`--human`) claims a `hitl` ticket |
 | `acceptance/objectives.test.ts` | 6's pull request half and 7, upgrade path: `todo`, checked outside this suite |
 
 Objective 4 (parallel lanes) is in the scenario: ports, worktrees, and a conflict confined to

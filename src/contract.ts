@@ -10,7 +10,7 @@
  *
  *   lanes capabilities
  *   lanes ready     [--initiative <folder>]
- *   lanes claim     <ticket> [--ttl <seconds>]
+ *   lanes claim     <ticket> [--ttl <seconds>] [--human] [--initiative <folder>]
  *   lanes heartbeat [--ttl <seconds>]
  *   lanes release
  *   lanes land
@@ -23,6 +23,11 @@
  * lane worktree reads from the main checkout's personal config. `claim`, `heartbeat`, `release`
  * and `land` act for the lane the command runs in. `gate` is what CI runs on a pull request, in a
  * clone that has no personal config.
+ *
+ * Human in the loop: `--human` marks a claim made by a person, not an agent. A ticket BMAD marks
+ * `hitl` (a person does part of the work) can be claimed only that way. `plan_checkpoint` and
+ * `done_checkpoint` pass through on each ticket; as in BMAD, the lane's orchestrator honours them,
+ * and the owner's merge is the human gate every ticket passes.
  *
  * Environment: `LANES_HOST` names the host adapter for the six host operations (ADR 0001).
  * `none` skips them, which the hermetic suite uses; claims, readiness, status and events never
@@ -68,6 +73,8 @@ export type RefusalReason =
   | "lost"
   /** This lane holds no claim to act on. */
   | "no-claim"
+  /** BMAD marks the ticket `hitl`, so only a claim made with `--human` may take it. */
+  | "needs-human"
   /** The ticket gate found a failing check (`checks` says which). */
   | "gate";
 
@@ -87,6 +94,12 @@ export interface Ticket extends TicketRef {
   title: string;
   /** The epic folder, such as `epic-pricing`. */
   epic: string;
+  /** BMAD's `hitl`: a person does part of the work. */
+  hitl: boolean;
+  /** BMAD's `plan_checkpoint`: a person approves the plan before the build. */
+  plan_checkpoint: boolean;
+  /** BMAD's `done_checkpoint`: after this ticket, the lane waits until a person says continue. */
+  done_checkpoint: boolean;
 }
 
 export interface Lane {
@@ -113,6 +126,8 @@ export interface Claim extends TicketRef {
   expires: string | null;
   /** `<epic-slug>/<id>-<slug>`, such as `epic-pricing/1-pricing-contract`. */
   branch: string;
+  /** Made with `--human`: a person holds it, not an agent. */
+  human: boolean;
 }
 
 export type EventKind = "claim" | "renew" | "takeover" | "release" | "land";

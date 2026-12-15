@@ -29,7 +29,7 @@ export const BRANCH: Record<TicketKey, string> = {
   "2.2": "epic-cart/2-cart-badge",
 };
 
-/** An initiative no test works in. */
+/** A second initiative: only the hitl tests work in it. */
 export const OTHER_INITIATIVE = "initiative-ops";
 
 const root = `_bmad-output/${INITIATIVE}`;
@@ -81,7 +81,22 @@ export const PLAN_FILES: Record<string, string> = {
   [`${OTHER}/${OTHER_INITIATIVE}.md`]: "---\ntype: initiative\n---\n# Ops\n",
   [`${OTHER}/tickets/tickets.toml`]: '[[epic]]\nid = 1\nslug = "epic-backup"\ntitle = "Backup"\n',
   [`${OTHER}/tickets/epic-backup/epic-backup.md`]: "---\ntype: epic\n---\n# Backup\n",
-  [`${OTHER}/tickets/epic-backup/tickets/tickets.toml`]: '[[entry]]\nid = 1\ntype = "story"\ntitle = "Nightly backup"\n',
+  // Its two stories carry BMAD's human-in-the-loop flags, for the hitl tests.
+  [`${OTHER}/tickets/epic-backup/tickets/tickets.toml`]: [
+    "[[entry]]",
+    "id = 1",
+    'type = "story"',
+    'title = "Nightly backup"',
+    "hitl = true",
+    "",
+    "[[entry]]",
+    "id = 2",
+    'type = "story"',
+    'title = "Restore drill"',
+    "plan_checkpoint = true",
+    "done_checkpoint = true",
+    "",
+  ].join("\n"),
 };
 
 export const APP_FILES: Record<string, string> = {

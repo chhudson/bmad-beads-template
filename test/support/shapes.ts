@@ -64,6 +64,9 @@ export function checkTicket(x: unknown, path: string): void {
   const o = obj(x, path);
   str(o["title"], `${path}.title`);
   str(o["epic"], `${path}.epic`);
+  bool(o["hitl"], `${path}.hitl`);
+  bool(o["plan_checkpoint"], `${path}.plan_checkpoint`);
+  bool(o["done_checkpoint"], `${path}.done_checkpoint`);
 }
 
 export function checkClaim(x: unknown, path: string): void {
@@ -74,6 +77,7 @@ export function checkClaim(x: unknown, path: string): void {
   int(o["generation"], `${path}.generation`, 1);
   if (o["expires"] !== null) iso(o["expires"], `${path}.expires`);
   str(o["branch"], `${path}.branch`);
+  bool(o["human"], `${path}.human`);
 }
 
 function checkEvent(x: unknown, path: string): void {
@@ -161,7 +165,7 @@ export function checkOutput(verb: Verb, x: unknown): void {
 export function checkRefusal(x: unknown): void {
   const o = obj(x, "refusal");
   oneOf(o["verb"], "refusal.verb", VERBS);
-  oneOf(o["reason"], "refusal.reason", ["held", "not-ready", "lost", "no-claim", "gate"]);
+  oneOf(o["reason"], "refusal.reason", ["held", "not-ready", "lost", "no-claim", "needs-human", "gate"]);
   if (typeof o["message"] !== "string") fail("refusal.message", "a string", o["message"]);
   if (o["reason"] === "held") checkClaim(o["holder"], "refusal.holder");
   if (o["reason"] === "gate") arr(o["checks"], "refusal.checks", checkGateCheck);
