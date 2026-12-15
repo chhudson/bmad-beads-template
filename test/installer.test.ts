@@ -5,7 +5,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync, statSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { AGENTS, COMMAND, MANIFEST, WORKFLOW } from "../src/install.ts";
@@ -162,6 +162,37 @@ test("install: notes when CLAUDE.md would hide AGENTS.md from Claude Code", TIME
   assert.ok(r.json.notes?.some((n) => n.includes("@AGENTS.md")), JSON.stringify(r.json.notes));
 });
 
+test("install: never writes through a symlink, even with --force", TIMEOUT, async (t) => {
+  const { w, o } = await fresh(t);
+  const outside = join(w.root, "outside");
+  await mkdir(outside);
+  const victim = join(outside, "profile");
+  await writeFile(victim, "export PATH=/usr/bin\n");
+
+  // A dangling link where the lanes command goes: "missing", so a naive install would create it at the far end.
+  await mkdir(join(o.dir, ".lanes"));
+  await symlink(join(outside, "created-through-link"), join(o.dir, COMMAND));
+  for (const flags of [[], ["--force"]]) {
+    const r = await bmadLanes(o, "install", ...flags);
+    assert.equal(r.code, 1, `refused ${flags.join(" ")}: ${JSON.stringify(r.json)}`);
+    assert.match(r.json.message ?? "", /symlink/);
+  }
+  assert.equal(existsSync(join(outside, "created-through-link")), false, "nothing was created outside the repository");
+  assert.equal(existsSync(join(o.dir, WORKFLOW)), false, "nothing else was written either");
+  await rm(join(o.dir, ".lanes"), { recursive: true });
+
+  // A folder on the way that is a link.
+  await symlink(outside, join(o.dir, ".lanes"));
+  assert.equal((await bmadLanes(o, "install", "--force")).code, 1);
+  assert.deepEqual(await readdir(outside), ["profile"]);
+  await rm(join(o.dir, ".lanes"));
+
+  // AGENTS.md itself a link to a file outside.
+  await symlink(victim, join(o.dir, AGENTS));
+  assert.equal((await bmadLanes(o, "install", "--force")).code, 1);
+  assert.equal(await readFile(victim, "utf8"), "export PATH=/usr/bin\n", "the file outside is untouched");
+});
+
 async function withGitHub(t: TestContext): Promise<{ w: World; o: Checkout; fake: FakeGitHub }> {
   const { w, o } = await fresh(t);
   const fake = new FakeGitHub("acme", "shop");
@@ -202,7 +233,11 @@ test("protect: requires pull requests and the gate on an up-to-date branch, with
   const rule = (type: string) => body.rules.find((r) => r.type === type);
   assert.equal(rule("pull_request")?.parameters?.["required_approving_review_count"], 0);
   assert.equal(rule("required_status_checks")?.parameters?.["strict_required_status_checks_policy"], true);
-  assert.deepEqual(rule("required_status_checks")?.parameters?.["required_status_checks"], [{ context: "ticket gate" }, { context: "tests" }]);
+  assert.deepEqual(
+    rule("required_status_checks")?.parameters?.["required_status_checks"],
+    [{ context: "ticket gate", integration_id: 15368 }, { context: "tests" }],
+    "only a check run from the GitHub Actions app satisfies the gate; a status anyone posts by name does not",
+  );
   assert.ok(rule("deletion"));
 
   const second = await bmadLanes(o, "protect");

@@ -18,10 +18,14 @@ template runs without asking.
 `npx bmad-lanes install` and `update` write three things and nothing else: the ticket-gate
 workflow (`.github/workflows/lanes-gate.yml`), the `lanes` command (`.lanes/lanes`), and one
 marked section of `AGENTS.md`, recording what they wrote in `.lanes/installed.json`. They never
-commit, push or overwrite a file edited by hand without `--force`. `.lanes/lanes` runs
+commit, push or overwrite a file edited by hand without `--force`, and never write through a
+symlink: an owned path, or a folder above it, that is a symlink stops the run, `--force` or not. `.lanes/lanes` runs
 `npx --package=bmad-lanes@<version>` with the exact version that installed it, so the code it
 fetches changes only when `update` changes that line. `bmad-lanes protect` creates or updates one
-ruleset on GitHub, named `bmad-lanes: main`, and changes no other setting.
+ruleset on GitHub, named `bmad-lanes: main`, and changes no other setting. In it the `ticket gate`
+check is bound to the GitHub Actions app, so only the gate's own workflow job satisfies it, not a
+commit status anyone with push access posts under that name. Checks you add with
+`--require-check` accept any source, since your CI may not be Actions.
 
 ## The GitHub token
 

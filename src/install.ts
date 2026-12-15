@@ -10,7 +10,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Failed } from "./errors.ts";
@@ -96,6 +96,27 @@ function section(text: string, path: string): { start: number; end: number; body
   return { start, end, body: text.slice(start, end) };
 }
 
+/**
+ * Refuses a path, or any folder on the way to it from the repository root, that is a symlink. A
+ * repository can carry symlinks, and writing through one would write outside it: a dangling
+ * `.lanes/lanes` reads as missing, so a naive install would create the file at the far end.
+ * `--force` does not override this.
+ */
+async function noSymlinks(root: string, rel: string): Promise<void> {
+  const parts = rel.split("/");
+  for (let i = 1; i <= parts.length; i++) {
+    const prefix = parts.slice(0, i).join("/");
+    let isLink: boolean;
+    try {
+      isLink = (await lstat(join(root, prefix))).isSymbolicLink();
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw e;
+    }
+    if (isLink) throw new Failed("error", `${prefix} is a symlink, and bmad-lanes never writes through one: replace it with a real ${i < parts.length ? "folder" : "file"} first`);
+  }
+}
+
 async function readManifest(root: string): Promise<Manifest | undefined> {
   const path = join(root, MANIFEST);
   if (!existsSync(path)) return undefined;
@@ -124,6 +145,7 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
   if (!existsSync(join(root, TICKETS_PY))) {
     throw new Failed("error", `BMAD 7 is not set up in ${root}: install it first (npx bmad-method install), then run bmad-lanes again`);
   }
+  for (const path of [WORKFLOW, COMMAND, AGENTS, MANIFEST]) await noSymlinks(root, path);
   const manifest = await readManifest(root);
   if (opts.mode === "update" && !manifest) throw new Failed("error", `bmad-lanes is not installed here (no ${MANIFEST}): run install`);
   const version = opts.version ?? VERSION;

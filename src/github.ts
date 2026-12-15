@@ -231,10 +231,19 @@ export async function openPullBranches(gh: GitHub): Promise<Set<string>> {
   throw new Failed("error", "more than 5,000 open pull requests: lanes stopped reading them");
 }
 
+/** The GitHub Actions app (GET /apps/github-actions, checked 2026-12-15): what reports a workflow job's check. */
+export const GITHUB_ACTIONS_APP_ID = 15368;
+
+export interface RequiredCheck {
+  context: string;
+  /** The app whose check runs alone satisfy it. Unset: any source, a commit status posted by name included. */
+  appId?: number;
+}
+
 /** What a ruleset for main requires (ADR 0001, "Landing and review"). */
 export interface MainRules {
-  /** Required check contexts: the gate's job name, and any the project adds, such as its tests. */
-  checks: string[];
+  /** The gate's check, and any the project adds, such as its tests. */
+  checks: RequiredCheck[];
 }
 
 export const RULESET_NAME = "bmad-lanes: main";
@@ -267,7 +276,7 @@ export function mainRuleset(rules: MainRules): Record<string, unknown> {
         type: "required_status_checks",
         parameters: {
           strict_required_status_checks_policy: true,
-          required_status_checks: rules.checks.map((context) => ({ context })),
+          required_status_checks: rules.checks.map((c) => (c.appId === undefined ? { context: c.context } : { context: c.context, integration_id: c.appId })),
         },
       },
     ],

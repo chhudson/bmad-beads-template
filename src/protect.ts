@@ -10,6 +10,7 @@
 import { MAIN, mainSha, sync } from "./claims.ts";
 import type { HostOperation } from "./contract.ts";
 import { Failed } from "./errors.ts";
+import { GITHUB_ACTIONS_APP_ID } from "./github.ts";
 import { hostAdapter } from "./host.ts";
 import { WORKFLOW } from "./install.ts";
 import { openLane } from "./lane.ts";
@@ -38,6 +39,11 @@ export async function protect(cwd: string, opts: { checks: string[] }): Promise<
     throw new Failed("error", `${WORKFLOW} on origin/${MAIN} has no job named "${GATE_CHECK}"; run bmad-lanes update and merge it first`);
   }
   const checks = [GATE_CHECK, ...opts.checks.filter((c) => c !== GATE_CHECK)];
-  const operations = await hostAdapter().protectMain(lane, { checks });
+  // The gate must come from its workflow job. Anyone who can push can post a commit status named
+  // "ticket gate" through the API; bound to the Actions app, such a status does not count. The
+  // project's own checks may come from any CI, so they stay unbound.
+  const operations = await hostAdapter().protectMain(lane, {
+    checks: checks.map((context) => (context === GATE_CHECK ? { context, appId: GITHUB_ACTIONS_APP_ID } : { context })),
+  });
   return { ok: true, checks, operations };
 }
