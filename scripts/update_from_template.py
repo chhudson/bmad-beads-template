@@ -27,7 +27,7 @@ of what it did and an undo.sh that puts back exactly those files and nothing els
 
   uv run scripts/update_from_template.py                  # latest release
   uv run scripts/update_from_template.py --ref v0.3.0 --dry-run
-  uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/main/scripts/update_from_template.py
+  uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.2/scripts/update_from_template.py
                                                           # a project older than this script
 
 --install adds the template to an existing repo that was not made from it. The base is empty, so

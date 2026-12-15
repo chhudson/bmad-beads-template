@@ -4,7 +4,12 @@
 # dependencies = []
 # ///
 """
-new_project.py — start a project from bmad-beads-template, choosing where it lives.
+new_project.py — start a project from a template made like bmad-beads-template, choosing where it lives.
+
+bmad-beads-template itself takes no new projects: bmad-lanes replaces it
+(https://github.com/chhudson/bmad-lanes). Given it, under either name, this script stops and says
+so before running anything (v0.5.2). Pass --template OWNER/REPO for a template of your own; every
+example below needs it.
 
 It lists your GitHub account, each organization you're an active member of, and "Local only"
 (no GitHub repo), and you pick one with the arrow keys (#73). Then it creates the repo from the
@@ -40,6 +45,13 @@ from pathlib import Path
 from typing import TextIO
 
 DEFAULT_TEMPLATE = "chhudson/bmad-beads-template"
+# This template under its old name and its new one. bmad-lanes replaces it (v0.5.2), and once
+# bmad-lanes' v1 is on main, a copy of the default branch is bmad-lanes' source, not a v0 project.
+RETIRED = {"chhudson/bmad-beads-template", "chhudson/bmad-lanes"}
+GITHUB_REPO_RE = re.compile(r"(?:(?:https?://|ssh://git@|git@)github\.com[/:])?([^/:\s]+/[^/\s]+?)(?:\.git)?/?", re.I)
+RETIRED_MESSAGE = ("bmad-beads-template takes no new projects: bmad-lanes replaces it.\n"
+                   "Start a project with bmad-lanes: https://github.com/chhudson/bmad-lanes\n"
+                   "(--template OWNER/REPO still starts one from a template of your own.)")
 # What GitHub accepts in a repository name (it rewrites anything else to '-').
 NAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 VISIBILITIES = ("private", "public", "internal")
@@ -78,6 +90,12 @@ class Step:
     def __str__(self) -> str:
         line = shlex.join(self.cmd)
         return line if self.cwd == "." else f"(cd {shlex.quote(self.cwd)} && {line})"
+
+
+def retired(template: str) -> bool:
+    """True when `template` names this template, on GitHub, as OWNER/REPO or a clone URL."""
+    m = GITHUB_REPO_RE.fullmatch(template.strip())
+    return bool(m) and m.group(1).lower() in RETIRED
 
 
 def parse_target(target: str) -> tuple[str | None, str]:
@@ -290,12 +308,14 @@ def main(argv: list[str] | None = None) -> int:
     where.add_argument("--local", action="store_true",
                        help="no GitHub repo: copy the template without its history; beads stays on this machine")
     p.add_argument("--visibility", choices=VISIBILITIES, default="private", help="of the GitHub repo (default: private)")
-    p.add_argument("--template", default=DEFAULT_TEMPLATE, help=f"template repo, OWNER/REPO (default: {DEFAULT_TEMPLATE})")
+    p.add_argument("--template", default=DEFAULT_TEMPLATE, help=f"template repo, OWNER/REPO (default: {DEFAULT_TEMPLATE}, which takes no new projects)")
     p.add_argument("--no-bootstrap", action="store_true", help="create and clone only; run scripts/bootstrap.sh yourself")
     p.add_argument("--dry-run", action="store_true", help="print the commands instead of running them")
     args, extra = p.parse_known_args(argv)
 
     try:
+        if retired(args.template):
+            raise Abort(RETIRED_MESSAGE)
         if extra:
             raise Abort(f"unexpected {' '.join(extra)!r}: arguments for bootstrap go after --", 2)
         owner, name = parse_target(args.target)

@@ -8,6 +8,11 @@ its *thinking* in BMAD's documents and its *execution state* in a graph that age
 Neither tool is forked. BMAD is extended only through its sanctioned `_bmad/custom/*.toml`
 overrides; beads is driven only through `bd --json`. Both upgrade independently.
 
+> **bmad-lanes replaces this template.** v0 gets fixes only. bmad-lanes builds on BMAD Method 7,
+> drops beads, and coordinates people and coding agents working in parallel lanes; its
+> [upgrade guide](https://github.com/chhudson/bmad-lanes/blob/bmad-lanes--v1.0.0/UPGRADING.md) moves a v0.5 project to it. v0's updater never moves a project to
+> bmad-lanes by itself.
+
 ## Why both
 
 | Need | BMAD alone | beads alone | Together |
@@ -25,33 +30,12 @@ becoming two status boards that disagree.
 
 ## Quick start
 
-```bash
-uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.0/scripts/new_project.py my-project
-cd my-project
-git add -A && git commit -m "bootstrap BMAD×beads"
-git push && bd dolt push          # on GitHub: the code, then the beads database (to refs/dolt/data)
-```
-
-`new_project.py` asks where the project goes, and you choose with the arrow keys: your GitHub
-account, one of your organizations, or local only, with no GitHub repo. Then it creates a private
-repo from the template, clones it into `./my-project`, and runs `scripts/bootstrap.sh` there, which
-installs BMAD and beads, wires the hooks and runs doctor. Nothing is committed or pushed.
-
-An organization in the list carries a note when its settings matter for a new repo: when every
-member can read or push to it (the org's base permission), or when members can't create private
-repos there. Pending invitations aren't listed.
-
-- `my-org/my-project`, `--owner my-org` or `--local` answers the question up front. With no
-  terminal to choose in, such as in CI, the script lists the owners it found and stops.
-- `--dry-run` prints the commands instead of running them; `--no-bootstrap` stops after the clone.
-- Anything after `--` goes to bootstrap: `new_project.py my-project -- --no-metrics`.
-- In Claude Code's auto mode, type the line with a leading `!`.
-
-By hand, the GitHub part is
-`gh repo create <owner>/my-project --template chhudson/bmad-beads-template --private --clone`, then
-`bash scripts/bootstrap.sh` in the clone. Leave out `<owner>/` and the repo goes to your own
-account. `gh repo create` with no arguments does show an owner list, but then offers only templates
-that owner has, so it can't make a repo in an organization from this one.
+Start a new project with [bmad-lanes](https://github.com/chhudson/bmad-lanes), which replaces this
+template. Since v0.5.2, `new_project.py` stops with that pointer when it is given this template,
+its default, and the repository is no longer a GitHub template, so "Use this template" and
+`gh repo create --template` can't use it either. Given a template of your own
+(`--template OWNER/REPO`), `new_project.py` still asks where the project goes, creates and clones
+it, and runs `scripts/bootstrap.sh` there; `--help` lists its options.
 
 The first bootstrap removes the template's `LICENSE` (MIT, with the template author's copyright
 line). Add your project's own if it needs one; the updater never touches `LICENSE`.
@@ -61,8 +45,8 @@ line). Add your project's own if it needs one; the updater never touches `LICENS
 not the project, so everyone on the project decides for themselves; SECURITY.md has the details.
 
 Someone joining the project clones it and runs `bash scripts/bootstrap.sh` too. In a clone it
-fetches the beads database with `bd bootstrap` instead of creating one, so it needs that first
-`bd dolt push`: until then it stops and says so.
+fetches the beads database with `bd bootstrap` instead of creating one, so whoever made the
+project must have run `bd dolt push` once: until then it stops and says so.
 
 Prerequisites: git, Node ≥ 20.12, [uv](https://docs.astral.sh/uv/), the
 [GitHub CLI](https://cli.github.com) (`gh`, logged in) for a project on GitHub, and [Task](https://taskfile.dev)
@@ -78,20 +62,9 @@ bd mol pour bmad-planning --var initiative="my thing"   # optional: planning ste
 
 ### Keeping a project off GitHub
 
-For a project that should stay on your machine, for example because it holds client data, choose
-"Local only" in `new_project.py`, or pass `--local`. It copies the template without its history
-and bootstraps with `--local-only`. By hand, that's:
-
-```bash
-git clone --depth 1 https://github.com/chhudson/bmad-beads-template my-project
-cd my-project
-rm -rf .git && git init -q        # drops the template's history and its origin
-bash scripts/bootstrap.sh --local-only
-git add -A && git commit -m "bootstrap BMAD×beads"
-```
-
-Skip the `rm -rf .git` and bootstrap stops: `origin` would still be the template, beads would
-record it as its sync remote, and every build ends with `bd dolt push`.
+A project made with "Local only" in `new_project.py`, or with `--local`, stays on your machine, for
+example because it holds client data: it has no GitHub repo, and its bootstrap ran with
+`--local-only`.
 
 `--local-only` sets beads' `dolt.local-only`, so `bd dolt push` skips every remote, including any
 you add later. Without it, a project with no remote is local too, but only until it gets one.
@@ -123,8 +96,8 @@ beads. Nothing is committed until you commit.
 2. **Preview, then install**, from the repo root:
 
    ```bash
-   uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.0/scripts/update_from_template.py --install --dry-run
-   uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.0/scripts/update_from_template.py --install
+   uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.2/scripts/update_from_template.py --install --dry-run
+   uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.2/scripts/update_from_template.py --install
    ```
 
    In Claude Code's auto mode, type each line with a leading `!`. A file the repo doesn't have is
@@ -213,7 +186,7 @@ _bmad/custom/*.toml            BMAD overrides: dependency convention, claim-on-s
 .beads/formulas/bmad-planning.formula.toml   planning phases as a beads molecule
 scripts/bmad_beads.py          the bridge: import | sync | claim | status | doctor  (stdlib only)
 scripts/test_bmad_beads.py     bridge tests: parser, sprint-status editor, import/sync/claim against a fake bd
-scripts/new_project.py         start a project: choose its owner (account, org, or local only), create, clone, bootstrap
+scripts/new_project.py         start a project from a template of your own: choose its owner, create, clone, bootstrap
 scripts/bootstrap.sh           idempotent setup (BMAD_VERSION / BD_VERSION pin the pair)
 scripts/canary.py              one story lifecycle against the installed BMAD + bd (weekly in CI)
 scripts/update_from_template.py   three-way merge of a newer template release into a project
@@ -222,7 +195,7 @@ Taskfile.yml                   task status | ready | import | sync | doctor | te
 docs/BLUEPRINT.md              the design: ownership, data flow, failure modes, team modes
 docs/references/               vendored standards + library docs; README.md is the manifest (anti-AI-slop shipped)
 .github/workflows/bmad-beads-bridge.yml      CI for the BRIDGE only — add your project's own workflow
-.github/workflows/upstream-canary.yml        weekly canary on the BMAD + bd bootstrap installs, plus BMAD @latest allowed to fail (opt-in outside the template: UPSTREAM_CANARY=on)
+.github/workflows/upstream-canary.yml        weekly canary on the BMAD + bd bootstrap installs, plus BMAD @latest allowed to fail (opt-in: UPSTREAM_CANARY=on)
 .github/dependabot.yml                       weekly PRs bumping the SHA-pinned actions
 ```
 
@@ -268,21 +241,21 @@ v0.3.0 on the way.
 2. **Preview, then run** from the project root:
 
    ```bash
-   uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.0/scripts/update_from_template.py --dry-run
-   uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.0/scripts/update_from_template.py
+   uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.2/scripts/update_from_template.py --dry-run
+   uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.2/scripts/update_from_template.py
    ```
 
    In Claude Code's auto mode, Claude can't run a script from a URL itself. Type each line with a
    leading `!` so it runs in the session.
 
    The first line of output names the release it thinks the project came from, e.g.
-   `template: v0.2.0 → v0.5.0 (base guessed: …)`. If a file your team never edited comes up as a
+   `template: v0.2.0 → v0.5.2 (base guessed: …)`. If a file your team never edited comes up as a
    conflict, that guess is probably wrong: run `bash .template-update/<timestamp>/undo.sh`, then
    run again with `--base <tag or commit>`.
 3. **Resolve any conflicts** with `/update-template`, which the run has just added (restart Claude
    Code if it doesn't appear). It keeps both your changes and the template's, then runs the tests
    and `doctor`. No conflicts: skip this step.
-4. **Do the manual steps** the run prints from `UPGRADING.md`. For v0.2.0 → v0.5.0:
+4. **Do the manual steps** the run prints from `UPGRADING.md`. For v0.2.0 → v0.5.2:
    - bd 1.3 or newer is required: `brew upgrade beads`.
    - Re-pour any planning molecule created before v0.3.0, or close its remaining steps by hand.
    - In `CLAUDE.md`, replace the line "Read `AGENTS.md` first — …" with `@AGENTS.md`.
@@ -291,6 +264,8 @@ v0.3.0 on the way.
      replace it.
    - Run `uv run scripts/bmad_beads.py sync` and `uv run scripts/bmad_beads.py doctor` once, and
      `bd dolt push` once if nobody has, so a fresh clone can bootstrap.
+   - Only when you move the project to bd 1.4: run `bd migrate schema` once per beads database.
+     It is one-way, so upgrade bd in every clone before anyone pulls the migrated database.
    - Optional: the upstream canary's weekly run is off in projects (set the repository variable
      `UPSTREAM_CANARY=on` to have it), and `bd metrics off` stops bd's anonymous usage metrics.
 5. **Review `git diff`, then commit.** `.template-version` now records the release, so later updates
@@ -338,8 +313,11 @@ cycles, two of them on a real project with a cold agent in round two, ran in Aug
 (`BMAD_VERSION=6.12.4 BD_VERSION=1.4.0 bash scripts/bootstrap.sh`), and `doctor` warns when the
 installed pair differs from the validated one. BMAD 7 (Nov 2026) retires `epics.md` and
 `sprint-status.yaml`, so bootstrap refuses it until the bridge supports it (#77). The canary
-re-runs weekly in CI on the pair bootstrap installs and opens an issue when it fails; a second
-job tries BMAD `@latest` and is allowed to fail until the bridge supports BMAD 7 (#79). The bridge reads only the public shapes of
+ran weekly in this repository's CI until bmad-lanes took its default branch, since GitHub runs
+scheduled workflows only from that branch. It still runs on a pull request into `v0` that changes
+bootstrap or the canary, and weekly in a project that turns it on (`UPSTREAM_CANARY=on`): on the
+pair bootstrap installs, opening an issue when it fails, with a second job that tries BMAD
+`@latest` and is allowed to fail (#79). The bridge reads only the public shapes of
 `epics.md`, `sprint-status.yaml`, and `bd --json`; when either tool changes those, the canary,
 `scripts/test_bmad_beads.py` and `bmad_beads.py doctor` are where it shows first.
 
