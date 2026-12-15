@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report it privately through GitHub's private vulnerability reporting:
-[Security → Report a vulnerability](https://github.com/chhudson/bmad-beads-template/security/advisories/new).
+[Security → Report a vulnerability](https://github.com/chhudson/bmad-lanes/security/advisories/new).
 Please don't open a public issue for it.
 
 This covers this repository's own code: the `lanes` command, the installer, the Claude Code plugin

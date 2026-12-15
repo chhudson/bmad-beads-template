@@ -28,10 +28,15 @@ owner's to do; agents prepare and report.
 
 ## The rename (ADR 0001, "Name")
 
-3. Rename the GitHub repository from `bmad-beads-template` to `bmad-lanes`.
-4. Update the links in this repository that name the old repository: `README.md` and
-   `SECURITY.md` (`grep -rn bmad-beads-template` lists them). The ADRs keep theirs: they record
-   what was true when written, and GitHub redirects them.
+3. Rename the GitHub repository from `bmad-beads-template` to `bmad-lanes`. Done 2026-12-15
+   with `gh repo rename`. Right after, the old name still answered anonymous git, a v0.5.1 raw
+   link (200) and the REST API, and its web page redirected (301).
+4. Update the links in this repository that name the old repository (`grep -rn
+   bmad-beads-template` lists them). Done 2026-12-15: `README.md`, `SECURITY.md`,
+   `plugin/README.md` and the plugin manifest's `homepage` and `repository`. The ADRs keep
+   theirs: they record what was true when written, and GitHub redirects them. So do
+   `assets/v0-files.json`'s `source` and the places that name bmad-beads-template v0 as the
+   product being replaced.
 5. Rename the local checkout folder to `bmad-lanes` and point its `origin` at the new URL.
    Claude Code keeps this project's memory under `~/.claude/projects/`, in a folder named after
    the checkout's path, so move that folder too, or a session in the renamed checkout starts

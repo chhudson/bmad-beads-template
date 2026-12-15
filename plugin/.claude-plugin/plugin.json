@@ -5,8 +5,8 @@
   "author": {
     "name": "Charles Hudson"
   },
-  "homepage": "https://github.com/chhudson/bmad-beads-template",
-  "repository": "https://github.com/chhudson/bmad-beads-template",
+  "homepage": "https://github.com/chhudson/bmad-lanes",
+  "repository": "https://github.com/chhudson/bmad-lanes",
   "license": "MIT",
   "keywords": ["bmad", "parallel", "worktrees", "claims", "pull-requests"]
 }

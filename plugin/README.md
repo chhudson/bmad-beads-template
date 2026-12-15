@@ -14,5 +14,5 @@ A project needs bmad-lanes installed first (`/lanes:setup`, or `npx bmad-lanes i
 plugin runs the project's own `.lanes/lanes`. A lane without the plugin still works and is still
 guarded; the plugin saves steps.
 
-Install: `/plugin marketplace add chhudson/bmad-beads-template`, then
+Install: `/plugin marketplace add chhudson/bmad-lanes`, then
 `/plugin install lanes@bmad-lanes`. The hooks run with Node 22.18 or later.
