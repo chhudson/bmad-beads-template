@@ -217,6 +217,15 @@ class PlanTests(unittest.TestCase):
                          ["gh repo create acme/proj --template o/t --public --clone"])
 
 
+class RetiredTests(unittest.TestCase):
+    def test_only_this_template_is_retired(self):
+        for template in ("chhudson/bmad-beads-template-fork", "someone/bmad-lanes", "someone/bmad-beads-template",
+                         "https://github.com/someone/bmad-beads-template.git", "chhudson/bmad-lanes/extra",
+                         "file:///tmp/chhudson/bmad-beads-template", "https://gitlab.com/chhudson/bmad-lanes"):
+            with self.subTest(template):
+                self.assertFalse(newp.retired(template))
+
+
 class RunTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -361,6 +370,31 @@ class RunTests(unittest.TestCase):
         code, _, _ = self.main("acme/proj", "--owner", "zeta")
         self.assertEqual(code, 2)
         self.assertEqual(self.gh_calls(), [])
+
+    def test_this_template_takes_no_new_projects(self):
+        # v0.5.2: bmad-lanes replaces the template. Once its v1 is on main, a copy of the default
+        # branch is bmad-lanes' source, so neither path may start from it, under either name.
+        # Without the guard these would really clone GitHub and run its bootstrap, so `run` fails
+        # the test instead of running anything.
+        never = mock.patch.object(newp, "run", side_effect=AssertionError("new_project ran its steps"))
+        never.start()
+        self.addCleanup(never.stop)
+        for template in (None, "chhudson/bmad-beads-template", "chhudson/bmad-lanes", "CHHUDSON/BMAD-LANES",
+                         "https://github.com/chhudson/bmad-beads-template",
+                         "https://github.com/chhudson/bmad-lanes.git/",
+                         "git@github.com:chhudson/bmad-lanes.git",
+                         "ssh://git@github.com/chhudson/bmad-beads-template.git"):
+            for where in (["proj", "--local"], ["acme/proj"], ["proj", "--local", "--dry-run"]):
+                with self.subTest(template=template, where=where):
+                    argv = where if template is None else ["--template", template, *where]
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = newp.main(argv)
+                    self.assertEqual(code, 1)
+                    self.assertIn("https://github.com/chhudson/bmad-lanes", err.getvalue())
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertEqual(self.gh_calls(), [])
+                    self.assertFalse((self.work / "proj").exists())
 
     def test_missing_gh_named_before_anything_runs(self):
         with mock.patch.object(newp.shutil, "which", side_effect=lambda c: None if c == "gh" else "/bin/" + c):

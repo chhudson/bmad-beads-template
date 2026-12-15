@@ -536,12 +536,15 @@ class DeletedFileTests(unittest.TestCase):
 
 
 class DocsPinTests(unittest.TestCase):
-    """#46: the docs must run the release's own updater (and new_project.py), not whatever is on main."""
+    """#46: the docs must run the release's own updater (and new_project.py), not whatever is on main.
+    The scripts' own help counts: once bmad-lanes' v1 is on main, a link to main 404s, and `uv run`
+    of a 404 runs its body as Python (a SyntaxError)."""
 
     def test_script_urls_name_the_current_release(self):
         root = Path(__file__).resolve().parent.parent
         version = (root / uft.VERSION_FILE).read_text(encoding="utf-8").strip()
-        for doc in ("README.md", "UPGRADING.md", ".claude/commands/update-template.md"):
+        for doc in ("README.md", "UPGRADING.md", ".claude/commands/update-template.md",
+                    "scripts/update_from_template.py", "scripts/new_project.py"):
             refs = re.findall(r"bmad-beads-template/([^/\s]+)/scripts/(?:update_from_template|new_project)\.py",
                               (root / doc).read_text(encoding="utf-8"))
             with self.subTest(doc):

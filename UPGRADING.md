@@ -9,7 +9,7 @@ uv run scripts/update_from_template.py            # or /update-template in Claud
 Projects made before v0.3.0 don't have the script yet. Run it straight from the template:
 
 ```bash
-uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.0/scripts/update_from_template.py
+uv run https://raw.githubusercontent.com/chhudson/bmad-beads-template/v0.5.2/scripts/update_from_template.py
 ```
 
 If Claude Code's auto mode blocks that ("Code from External"), run it yourself by typing it with a
@@ -18,7 +18,22 @@ leading `!` in the prompt, then run `/update-template` to resolve conflicts and 
 It merges each file with the project's own changes, leaves conflicts untouched for review, and prints
 the steps below for every release it crosses. See the README section "Updating from the template".
 
-## Unreleased
+## v0.5.2
+
+- Nothing to do. bmad-lanes replaces this template: it builds on BMAD Method 7, drops beads, and
+  coordinates people and coding agents working in parallel lanes. Its upgrade guide moves a v0.5
+  project to it:
+  https://github.com/chhudson/bmad-lanes/blob/bmad-lanes--v1.0.0/UPGRADING.md
+  v0 gets fixes only, and this updater never moves a project to bmad-lanes by itself.
+- Nothing to do. `scripts/new_project.py` starts no project from this template: given it, its
+  default, it stops and points to bmad-lanes. `--template OWNER/REPO` still starts one from a
+  template of your own. The template's repository is no longer a GitHub template either.
+- Nothing to do. `update_from_template.py --help` showed how to run the updater from `main`, which
+  holds bmad-lanes now; it names this release instead.
+- Nothing to do. The notes below, for v0.5.1, now carry its version, so the updater prints them to
+  a project that crosses it. v0.5.1 was released with them still headed "Unreleased".
+
+## v0.5.1
 
 - Nothing to do unless you turned the weekly canary on (`UPSTREAM_CANARY=on`). Its weekly run now
   tests the pair `bootstrap.sh` installs, BMAD 6 and bd `@latest`, and only that job files an
