@@ -210,6 +210,27 @@ export async function findOpenPull(gh: GitHub, branch: string): Promise<PullRequ
   return first === undefined ? undefined : pull(first);
 }
 
+/**
+ * The head branch of every open pull request from this repository, page by page (100 a page, as
+ * GitHub allows). A pull request from a fork is left out, even when its branch has the same name.
+ */
+export async function openPullBranches(gh: GitHub): Promise<Set<string>> {
+  const self = `${gh.owner}/${gh.repo}`.toLowerCase();
+  const branches = new Set<string>();
+  for (let page = 1; page <= 50; page++) {
+    const q = new URLSearchParams({ state: "open", per_page: "100", page: String(page) });
+    const data = await call(gh, "GET", `${gh.api}/repos/${gh.owner}/${gh.repo}/pulls?${q}`);
+    if (!Array.isArray(data)) throw new Failed("error", "GitHub's pull request list was not a list");
+    for (const x of data) {
+      const head = (x as { head?: { ref?: unknown; repo?: { full_name?: unknown } | null } } | null)?.head;
+      const from = head?.repo?.full_name;
+      if (typeof head?.ref === "string" && typeof from === "string" && from.toLowerCase() === self) branches.add(head.ref);
+    }
+    if (data.length < 100) return branches;
+  }
+  throw new Failed("error", "more than 5,000 open pull requests: lanes stopped reading them");
+}
+
 export async function openPull(
   gh: GitHub,
   args: { branch: string; base: string; title: string; body: string; draft: boolean },

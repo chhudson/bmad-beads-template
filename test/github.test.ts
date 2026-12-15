@@ -11,9 +11,9 @@ import { test, type TestContext } from "node:test";
 import { parseRemote, plan } from "../src/github.ts";
 import { FakeGitHub } from "./support/fake-github.ts";
 import { BRANCH, T } from "./support/fixture.ts";
-import { expectFailure, expectOk } from "./support/lanes.ts";
-import { claimOf } from "./support/views.ts";
-import { World } from "./support/world.ts";
+import { expectFailure, expectOk, expectRefused } from "./support/lanes.ts";
+import { claimOf, refsOf } from "./support/views.ts";
+import { World, type Checkout } from "./support/world.ts";
 
 const TIMEOUT = { timeout: 120_000 };
 
@@ -157,4 +157,81 @@ test("github: with no token, land says how to give one and sends nothing", TIMEO
   assert.match(refused.message, /GH_TOKEN/);
   assert.deepEqual(fake.seen, [], "no request reached the API, and `gh` was not asked for a token to send it");
   assert.equal(claimOf(expectOk(await a.lanes("status"), "status"), T.totals)?.state, "held");
+});
+
+/** Lane A claims, builds and lands 2.1, which opens its pull request on the fake. */
+async function landTotals(w: World, fake: FakeGitHub): Promise<Checkout> {
+  const a = await w.lane("agent-a");
+  expectOk(await a.lanes("claim", T.totals), "claim");
+  await a.build(T.totals, { "app/cart.ts": 'export const cartLabel = "Cart (totals)";\n' });
+  expectOk(await a.lanes("land"), "land");
+  assert.equal(fake.pulls[0]?.state, "open");
+  return a;
+}
+
+test("github pull request list: a landing claim lives while its pull request is open", TIMEOUT, async (t) => {
+  const { w, fake } = await world(t);
+  await landTotals(w, fake);
+  const b = await w.lane("agent-b");
+  assert.equal(claimOf(expectOk(await b.lanes("status"), "status"), T.totals)?.state, "landing");
+  assert.ok(!refsOf(expectOk(await b.lanes("ready"), "ready").ready).includes(T.totals));
+  expectRefused(await b.lanes("claim", T.totals), "claim", "held");
+});
+
+test("github pull request list: a landing claim whose pull request was closed expires, and another lane takes over", TIMEOUT, async (t) => {
+  const { w, fake } = await world(t);
+  await landTotals(w, fake);
+  fake.pulls[0]!.state = "closed";
+  const b = await w.lane("agent-b");
+
+  assert.equal(claimOf(expectOk(await b.lanes("status"), "status"), T.totals)?.state, "expired");
+  assert.ok(refsOf(expectOk(await b.lanes("ready"), "ready").ready).includes(T.totals), "2.1 is ready again");
+  const taken = expectOk(await b.lanes("claim", T.totals), "claim");
+  assert.match(taken.takeover?.from ?? "", /\/agent-a$/);
+  assert.equal(await b.branch(), BRANCH[T.totals], "the new lane picks up the pushed branch");
+});
+
+test("github pull request list: a landing that was merged and then reverted frees the ticket", TIMEOUT, async (t) => {
+  const { w, fake } = await world(t);
+  await landTotals(w, fake);
+  const landed = await w.merge(BRANCH[T.totals]);
+  fake.pulls[0]!.state = "closed";
+  const b = await w.lane("agent-b");
+  assert.equal(claimOf(expectOk(await b.lanes("status"), "status"), T.totals)?.state, "landed");
+
+  await w.revert(landed);
+  assert.equal(claimOf(expectOk(await b.lanes("status"), "status"), T.totals)?.state, "expired");
+  expectOk(await b.lanes("claim", T.totals), "claim");
+});
+
+test("github pull request list: a pull request merged while a lane claims is read as landed, not taken over", TIMEOUT, async (t) => {
+  const { w, fake } = await world(t);
+  await landTotals(w, fake);
+  const b = await w.lane("agent-b");
+  // The merge happens after b's claim has fetched main, just before GitHub answers the list.
+  fake.beforeNextList = async () => {
+    await w.squash(BRANCH[T.totals]);
+    fake.pulls[0]!.state = "closed";
+  };
+  expectRefused(await b.lanes("claim", T.totals), "claim", "not-ready");
+  assert.equal(fake.beforeNextList, undefined, "the merge did happen during the claim");
+  assert.equal(claimOf(expectOk(await b.lanes("status"), "status"), T.totals)?.state, "landed");
+});
+
+test("github pull request list: when GitHub cannot answer, a landing claim stays live", TIMEOUT, async (t) => {
+  const { w, fake } = await world(t);
+  await landTotals(w, fake);
+  fake.pulls[0]!.state = "closed";
+  const b = await w.lane("agent-b");
+  fake.failNext.set("GET /repos/acme/shop/pulls", 502);
+  assert.equal(claimOf(expectOk(await b.lanes("status"), "status"), T.totals)?.state, "landing", "unknown is not closed");
+});
+
+test("github pull request list: a fork's pull request from a branch of the same name does not keep a claim alive", TIMEOUT, async (t) => {
+  const { w, fake } = await world(t);
+  await landTotals(w, fake);
+  fake.pulls[0]!.state = "closed";
+  fake.addPull(BRANCH[T.totals], false, "someone/shop");
+  const b = await w.lane("agent-b");
+  assert.equal(claimOf(expectOk(await b.lanes("status"), "status"), T.totals)?.state, "expired");
 });

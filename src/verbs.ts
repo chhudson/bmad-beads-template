@@ -82,6 +82,11 @@ function successor(prev: ClaimRecord, now: number, change: Pick<ClaimRecord, "ki
   };
 }
 
+/** What the host says is open, asked only when a `landing` claim is among `claims`. */
+async function openBranches(lane: Lane, claims: readonly StoredClaim[]): Promise<ReadonlySet<string> | undefined> {
+  return claims.some((c) => c.state === "landing") ? hostAdapter().openBranches(lane) : undefined;
+}
+
 function lost(mine: StoredClaim, cur: StoredClaim | undefined): Refused {
   const by = cur && cur.lane !== mine.lane ? `; ${cur.lane} holds it now` : "";
   return new Refused("lost", `this lane no longer holds ${mine.initiative} ${mine.ticket}${by}`);
@@ -108,10 +113,13 @@ export async function ready(cwd: string, opts: { initiative?: string | undefined
   const main = await mainSha(lane);
   const plan = await next(await treeAt(lane, main), initiative);
   const now = Date.now();
-  // A ticket BMAD lists as ready to start has not landed, so a claim on it is live if held or landing.
+  // A ticket BMAD lists as ready to start has not landed, so a claim on it is live if held, or
+  // landing with its pull request open.
+  const mine = (await readAll(lane)).filter((c) => c.initiative === initiative);
+  const open = await openBranches(lane, mine);
   const live = new Map<string, Claim>();
-  for (const c of await readAll(lane)) {
-    const v = c.initiative === initiative ? view(c, false, now) : undefined;
+  for (const c of mine) {
+    const v = view(c, false, now, open);
     if (isLive(v)) live.set(c.ticket, v);
   }
   return {
@@ -138,22 +146,35 @@ export async function claim(
     throw new Failed("error", "the lane has uncommitted changes: commit or stash them before claiming");
   }
   const initiative = await resolveInitiative(lane, opts.initiative);
-  await sync(lane);
-  const main = await mainSha(lane);
-  const plan = await next(await treeAt(lane, main), initiative);
-  const row = [...plan.ready, ...plan.inProgress, ...plan.blocked, ...plan.refine].find((r) => r.ref === ticket);
-  if (!row) throw new Failed("error", `there is no ticket ${ticket} in ${initiative}`);
-  const isReady = plan.ready.includes(row);
-  const landed = !isReady && LANDED_STATUSES.has(row.status);
   const ref = claimRef(initiative, ticket);
   const ttl = opts.ttl ?? (opts.human ? HUMAN_TTL : AGENT_TTL);
+  const readPlan = async () => {
+    await sync(lane);
+    const main = await mainSha(lane);
+    const plan = await next(await treeAt(lane, main), initiative);
+    const row = [...plan.ready, ...plan.inProgress, ...plan.blocked, ...plan.refine].find((r) => r.ref === ticket);
+    if (!row) throw new Failed("error", `there is no ticket ${ticket} in ${initiative}`);
+    const isReady = plan.ready.includes(row);
+    return { main, plan, row, isReady, landed: !isReady && LANDED_STATUSES.has(row.status) };
+  };
+  let { main, plan, row, isReady, landed } = await readPlan();
+  let reread = false;
 
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     if (attempt > 0) await sync(lane);
     const all = await readAll(lane);
     const cur = all.find((c) => c.ref === ref);
+    const open = cur ? await openBranches(lane, [cur]) : undefined;
     const now = Date.now();
-    const v = cur ? view(cur, landed, now) : undefined;
+    const v = cur ? view(cur, landed, now, open) : undefined;
+    if (cur?.state === "landing" && v?.state === "expired" && !reread) {
+      // Its pull request is no longer open. If it was merged after main was fetched above, main
+      // now has the ticket built: read the plan again before taking the ticket over (ADR 0003).
+      ({ main, plan, row, isReady, landed } = await readPlan());
+      reread = true;
+      attempt--;
+      continue;
+    }
     const renewing = cur !== undefined && v?.state === "held" && cur.lane === lane.id;
     if (isLive(v) && !renewing) throw new Refused("held", `${initiative} ${ticket} is held by ${v.lane}`, { holder: v });
     if (!isReady && !renewing) {
@@ -323,9 +344,10 @@ export async function status(cwd: string): Promise<StatusOutput> {
   const main = await mainSha(lane);
   const all = (await readAll(lane)).filter((c) => c.state !== "released");
   const landed = await landedOnMain(lane, main, all.map((c) => c.initiative));
+  const open = await openBranches(lane, all);
   const now = Date.now();
   const claims = all
-    .flatMap((c) => view(c, landed.has(`${c.initiative}/${c.ticket}`), now) ?? [])
+    .flatMap((c) => view(c, landed.has(`${c.initiative}/${c.ticket}`), now, open) ?? [])
     .sort((a, b) => `${a.initiative}/${a.ticket}`.localeCompare(`${b.initiative}/${b.ticket}`));
   return { ok: true, verb: "status", claims };
 }

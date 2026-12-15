@@ -15,7 +15,7 @@ export interface FakePull {
   state: "open" | "closed";
   title: string;
   body: string;
-  head: { ref: string };
+  head: { ref: string; repo: { full_name: string } };
   base: { ref: string };
 }
 
@@ -33,6 +33,8 @@ export class FakeGitHub {
   readonly seen: Seen[] = [];
   /** Answer the next request matching `method path-prefix` with this status instead. */
   readonly failNext = new Map<string, number>();
+  /** Run once before the next pull request list is answered: something happening meanwhile. */
+  beforeNextList: (() => Promise<void>) | undefined;
   private server: Server | undefined;
   private port = 0;
 
@@ -60,7 +62,7 @@ export class FakeGitHub {
     };
   }
 
-  addPull(head: string, draft: boolean): FakePull {
+  addPull(head: string, draft: boolean, from = `${this.owner}/${this.repo}`): FakePull {
     const n = this.pulls.length + 1;
     const p: FakePull = {
       number: n,
@@ -70,7 +72,7 @@ export class FakeGitHub {
       state: "open",
       title: `pull ${n}`,
       body: "",
-      head: { ref: head },
+      head: { ref: head, repo: { full_name: from } },
       base: { ref: "main" },
     };
     this.pulls.push(p);
@@ -84,12 +86,19 @@ export class FakeGitHub {
         raw += d;
       });
       req.on("end", () => {
-        const url = new URL(req.url ?? "/", this.api);
-        const body: unknown = raw ? JSON.parse(raw) : undefined;
-        this.seen.push({ method: req.method ?? "", path: url.pathname, headers: req.headers, body });
-        const [status, out] = this.answer(req.method ?? "", url, body);
-        res.writeHead(status, { "Content-Type": "application/json" });
-        res.end(JSON.stringify(out));
+        void (async () => {
+          const url = new URL(req.url ?? "/", this.api);
+          const body: unknown = raw ? JSON.parse(raw) : undefined;
+          this.seen.push({ method: req.method ?? "", path: url.pathname, headers: req.headers, body });
+          const hook = this.beforeNextList;
+          if (hook && req.method === "GET" && url.pathname.endsWith("/pulls")) {
+            this.beforeNextList = undefined;
+            await hook();
+          }
+          const [status, out] = this.answer(req.method ?? "", url, body);
+          res.writeHead(status, { "Content-Type": "application/json" });
+          res.end(JSON.stringify(out));
+        })();
       });
     });
     await new Promise<void>((resolve) => this.server?.listen(0, "127.0.0.1", resolve));

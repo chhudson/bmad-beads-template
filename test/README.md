@@ -32,7 +32,7 @@ variable is stripped from the environment the tests run `lanes` in.
 | `acceptance/contract.test.ts` | 6, visibility (the `lanes status` half); 9, add-on seam |
 | `acceptance/hitl.test.ts` | the human gates in ADR 0001's table: BMAD's `hitl`, `plan_checkpoint` and `done_checkpoint` reach every ticket, and only a person (`--human`) claims a `hitl` ticket |
 | `workflow.test.ts` | not in the conformance suite: the ticket-gate workflow the installer writes (`assets/github/workflows/lanes-gate.yml`), checked against GitHub's hardening rules, each check shown to catch a planted mistake, and run through `actionlint` when it is installed |
-| `github.test.ts` | not in the conformance suite: this provider's GitHub adapter, against a fake GitHub on 127.0.0.1 (`support/fake-github.ts`) |
+| `github.test.ts` | not in the conformance suite: this provider's GitHub adapter, against a fake GitHub on 127.0.0.1 (`support/fake-github.ts`): `land`, the token rules, and the pull request list that ends a closed landing (ADR 0003) |
 | `acceptance/objectives.test.ts` | 6's pull request half and 7, upgrade path: `todo`, checked outside this suite |
 
 Objective 4 (parallel lanes) is in the scenario: ports, worktrees, and a conflict confined to

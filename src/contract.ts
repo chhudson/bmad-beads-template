@@ -113,9 +113,11 @@ export interface Lane {
 
 /**
  * held:    a lane is working the ticket.
- * landing: the lane has asked to land; its branch is pushed and waits for review. It does not
- *          lapse while it waits, so nobody else starts the ticket.
- * expired: the holder stopped renewing; the next claimant takes it over.
+ * landing: the lane has asked to land; its branch is pushed and its pull request waits for review.
+ *          It does not lapse while that pull request is open, so nobody else starts the ticket.
+ * expired: the holder stopped renewing, or (with a host that can say) a landing claim's pull
+ *          request is no longer open: closed, or merged and then reverted (ADR 0003). The next
+ *          claimant takes it over.
  * landed:  the ticket's work is on `origin/main`.
  */
 export type ClaimState = "held" | "landing" | "expired" | "landed";

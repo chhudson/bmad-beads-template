@@ -177,12 +177,16 @@ export async function setMine(lane: Lane, sha: string | null): Promise<void> {
   else await lane.git.run(["update-ref", "-d", MINE]);
 }
 
-/** How a stored claim reads now. `landed`: its ticket's work is on main. Released claims have no view. */
-export function view(c: ClaimRecord, landed: boolean, now: number): Claim | undefined {
+/**
+ * How a stored claim reads now. `landed`: its ticket's work is on main. `openBranches`: the head
+ * branches of the host's open pull requests, when the host can say; a `landing` claim whose branch
+ * has none has expired (ADR 0003). Released claims have no view.
+ */
+export function view(c: ClaimRecord, landed: boolean, now: number, openBranches?: ReadonlySet<string>): Claim | undefined {
   if (c.state === "released") return undefined;
   let state: ClaimState;
   if (landed) state = "landed";
-  else if (c.state === "landing") state = "landing";
+  else if (c.state === "landing") state = openBranches && !openBranches.has(c.branch) ? "expired" : "landing";
   else state = c.expires !== null && Date.parse(c.expires) <= now ? "expired" : "held";
   return {
     initiative: c.initiative,
