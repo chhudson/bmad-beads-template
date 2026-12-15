@@ -16,13 +16,15 @@ export interface RunOptions {
 /** Runs a command to completion and keeps both streams. Never throws on a non-zero exit. */
 export function run(cmd: string, args: readonly string[], opts: RunOptions): Promise<RunResult> {
   return new Promise((resolve, reject) => {
+    const hasInput = opts.input !== undefined;
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
       env: opts.env ?? process.env,
-      stdio: ["pipe", "pipe", "pipe"],
+      stdio: [hasInput ? "pipe" : "ignore", "pipe", "pipe"],
     });
     let stdout = "";
     let stderr = "";
+    if (!child.stdout || !child.stderr) throw new Error(`${cmd}: spawned without stdout and stderr pipes`);
     child.stdout.setEncoding("utf8").on("data", (d: string) => {
       stdout += d;
     });
@@ -31,7 +33,14 @@ export function run(cmd: string, args: readonly string[], opts: RunOptions): Pro
     });
     child.on("error", reject);
     child.on("close", (code, signal) => resolve({ code, signal, stdout, stderr }));
-    child.stdin.end(opts.input ?? "");
+    if (child.stdin) {
+      // A child may exit without reading all its input; its exit code says how it went, so the
+      // EPIPE that follows is not an error of ours.
+      child.stdin.on("error", (e: NodeJS.ErrnoException) => {
+        if (e.code !== "EPIPE") reject(e);
+      });
+      child.stdin.end(opts.input);
+    }
   });
 }
 
