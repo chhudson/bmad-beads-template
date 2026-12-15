@@ -1,0 +1,199 @@
+/**
+ * Claims as refs on the shared remote (ADR 0001, "Claims").
+ *
+ * `refs/claims/<initiative>/<ticket>` points at a commit with an empty tree whose message holds
+ * one JSON record. Every change (claim, renew, takeover, release, land) is a new commit whose
+ * parent is the previous one, pushed with an explicit lease, so the remote refuses it if anyone
+ * else moved the ref first. The ref's history is the claim's event log.
+ *
+ * Reads fetch the claim refs into this worktree's own namespace (`refs/worktree/lanes/…`), so
+ * lanes sharing a clone never contend for a local ref lock. `refs/worktree/lanes/mine` points at
+ * the last claim commit this worktree wrote: it is how a lane knows what it holds, and whether
+ * someone has since taken it.
+ */
+
+import type { Claim, ClaimState, EventKind } from "./contract.ts";
+import { Failed } from "./errors.ts";
+import type { Lane } from "./lane.ts";
+import { firstLine } from "./proc.ts";
+
+export const MAIN = "main";
+export const NS = "refs/worktree/lanes";
+export const MINE = `${NS}/mine`;
+const LOCAL_MAIN = `${NS}/main`;
+const LOCAL_CLAIMS = `${NS}/claims/`;
+
+/** What a claim commit records. */
+export interface ClaimRecord {
+  lanes: 1;
+  kind: EventKind;
+  state: "held" | "landing" | "released";
+  initiative: string;
+  ticket: string;
+  lane: string;
+  generation: number;
+  at: string;
+  expires: string | null;
+  ttl: number | null;
+  branch: string;
+  port: number;
+  human: boolean;
+  from?: string;
+  head?: string;
+}
+
+export interface StoredClaim extends ClaimRecord {
+  sha: string;
+  ref: string;
+}
+
+export function claimRef(initiative: string, ticket: string): string {
+  return `refs/claims/${initiative}/${ticket}`;
+}
+
+/**
+ * Fetches origin's main and every claim ref into this worktree's namespace, plus any `extra`
+ * refspecs. A remote that cannot be reached is a failure of the verb: claims fail closed.
+ */
+export async function sync(lane: Lane, extra: string[] = []): Promise<void> {
+  const r = await lane.git.run([
+    "fetch",
+    "--quiet",
+    "--no-tags",
+    "--prune",
+    "--no-write-fetch-head",
+    "--no-auto-maintenance",
+    "origin",
+    `+refs/heads/${MAIN}:${LOCAL_MAIN}`,
+    `+refs/claims/*:${LOCAL_CLAIMS}*`,
+    ...extra,
+  ]);
+  if (r.code === 0) return;
+  if (/couldn't find remote ref/i.test(r.stderr)) throw new Failed("error", firstLine(r.stderr));
+  throw new Failed("unreachable", `cannot reach origin: ${firstLine(r.stderr)}`);
+}
+
+export async function mainSha(lane: Lane): Promise<string> {
+  return lane.git.out(["rev-parse", "--verify", `${LOCAL_MAIN}^{commit}`]);
+}
+
+function parse(sha: string, message: string): ClaimRecord {
+  const body = message.slice(message.indexOf("\n\n") + 2);
+  try {
+    const rec = JSON.parse(body) as ClaimRecord;
+    if (rec.lanes !== 1) throw new Error(`unknown claim record version ${String(rec.lanes)}`);
+    return rec;
+  } catch (e) {
+    throw new Failed("error", `claim commit ${sha.slice(0, 12)} has no readable record: ${(e as Error).message}`);
+  }
+}
+
+/** Claim records for commits, read in one git call; with `walk`, each one's history too. */
+async function records(lane: Lane, shas: string[], walk: boolean): Promise<Array<ClaimRecord & { sha: string }>> {
+  if (shas.length === 0) return [];
+  const args = ["log", "--format=%H%x00%B%x1e", ...(walk ? ["--reverse"] : ["--no-walk=unsorted"]), ...shas];
+  const out = await lane.git.out(args);
+  return out
+    .split("\x1e")
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .map((entry) => {
+      const nul = entry.indexOf("\x00");
+      const sha = entry.slice(0, nul);
+      return { ...parse(sha, entry.slice(nul + 1)), sha };
+    });
+}
+
+/** The current record of every claim ref, as last fetched. Released claims included. */
+export async function readAll(lane: Lane): Promise<StoredClaim[]> {
+  const out = await lane.git.out(["for-each-ref", "--format=%(objectname) %(refname)", LOCAL_CLAIMS]);
+  const tips = out
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => {
+      const [sha = "", local = ""] = line.split(" ");
+      return { sha, ref: `refs/claims/${local.slice(LOCAL_CLAIMS.length)}` };
+    });
+  const recs = await records(lane, tips.map((t) => t.sha), false);
+  const bySha = new Map(recs.map((r) => [r.sha, r]));
+  return tips.flatMap((t) => {
+    const r = bySha.get(t.sha);
+    return r ? [{ ...r, ref: t.ref }] : [];
+  });
+}
+
+/** Every record in the history of the given claim tips, oldest first. */
+export async function history(lane: Lane, tips: string[]): Promise<Array<ClaimRecord & { sha: string }>> {
+  return records(lane, tips, true);
+}
+
+export async function readMine(lane: Lane): Promise<StoredClaim | undefined> {
+  const r = await lane.git.run(["rev-parse", "--verify", "--quiet", `${MINE}^{commit}`]);
+  const sha = r.stdout.trim();
+  if (r.code !== 0 || !sha) return undefined;
+  const [rec] = await records(lane, [sha], false);
+  return rec ? { ...rec, ref: claimRef(rec.initiative, rec.ticket) } : undefined;
+}
+
+let emptyTree: string | undefined;
+
+/**
+ * Writes `rec` as the next commit of `ref`, if the ref is still at `expected` (null: it must not
+ * exist). Returns the new commit, or "rejected" when the lease no longer holds.
+ */
+export async function write(lane: Lane, ref: string, expected: string | null, rec: ClaimRecord): Promise<string | "rejected"> {
+  emptyTree ??= await lane.git.out(["mktree"], { input: "" });
+  const message = `${rec.kind} ${rec.initiative}/${rec.ticket} by ${rec.lane}\n\n${JSON.stringify(rec)}\n`;
+  const who = { name: rec.lane, email: "lanes@bmad-lanes.invalid" };
+  const sha = await lane.git.out(["commit-tree", "--no-gpg-sign", emptyTree, ...(expected ? ["-p", expected] : []), "-m", message], {
+    env: {
+      GIT_AUTHOR_NAME: who.name,
+      GIT_AUTHOR_EMAIL: who.email,
+      GIT_COMMITTER_NAME: who.name,
+      GIT_COMMITTER_EMAIL: who.email,
+    },
+  });
+  const r = await lane.git.run([
+    "push",
+    "--porcelain",
+    "--no-verify",
+    `--force-with-lease=${ref}:${expected ?? ""}`,
+    "origin",
+    `${sha}:${ref}`,
+  ]);
+  if (r.code === 0) {
+    await lane.git.out(["update-ref", `${LOCAL_CLAIMS}${ref.slice("refs/claims/".length)}`, sha]);
+    return sha;
+  }
+  // `git push --porcelain` flags a refused ref with "!". Anything else means the push did not happen.
+  if (r.stdout.split("\n").some((l) => l.startsWith("!") && l.includes(`:${ref}`))) return "rejected";
+  throw new Failed("unreachable", `cannot push the claim to origin: ${firstLine(r.stderr) || firstLine(r.stdout)}`);
+}
+
+export async function setMine(lane: Lane, sha: string | null): Promise<void> {
+  if (sha) await lane.git.out(["update-ref", MINE, sha]);
+  else await lane.git.run(["update-ref", "-d", MINE]);
+}
+
+/** How a stored claim reads now. `landed`: its ticket's work is on main. Released claims have no view. */
+export function view(c: ClaimRecord, landed: boolean, now: number): Claim | undefined {
+  if (c.state === "released") return undefined;
+  let state: ClaimState;
+  if (landed) state = "landed";
+  else if (c.state === "landing") state = "landing";
+  else state = c.expires !== null && Date.parse(c.expires) <= now ? "expired" : "held";
+  return {
+    initiative: c.initiative,
+    ticket: c.ticket,
+    lane: c.lane,
+    state,
+    generation: c.generation,
+    expires: state === "held" || state === "expired" ? c.expires : null,
+    branch: c.branch,
+    human: c.human,
+  };
+}
+
+export function isLive(c: Claim | undefined): c is Claim {
+  return c !== undefined && (c.state === "held" || c.state === "landing");
+}

@@ -11,10 +11,14 @@ carried over here except the licence, the security policy, `docs/references/` an
 ## How the work is ordered
 
 Issue #87 holds the plan. Step 3 cleared the slate and added #87's acceptance scenario as a
-failing test suite (`test/`, with the contract it checks in `src/contract.ts`). That suite is
-v1's definition of done, and later the conformance suite every add-on provider must pass.
-Step 4 builds only what makes it pass. Weakening a test to make it pass is a design change:
-say so, and say why.
+test suite (`test/`, with the contract it checks in `src/contract.ts`). That suite is v1's
+definition of done, and the conformance suite every add-on provider must pass. Weakening a test
+to make it pass is a design change: say so, and say why.
+
+Step 4 is under way. The `lanes` command (`src/`) passes the suite: claims, readiness, status,
+events and the ticket gate, in plain git. Still to build: the GitHub host adapter, the workflow
+that makes the gate a required check, the BMAD 7 overrides and `rules.toml`, the installer, and
+the `AGENTS.md` section it writes into projects.
 
 ## Rules
 

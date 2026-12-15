@@ -1,0 +1,411 @@
+/**
+ * The verbs of the `lanes` contract (src/contract.ts), provider "bmad-lanes": claims, readiness,
+ * status and events in plain git against the shared remote, and the ticket gate CI runs.
+ */
+
+import { realpathSync } from "node:fs";
+import { basename } from "node:path";
+import { LANDED_STATUSES, next, outputFolder, resolveInitiative, status as bmadStatus, treeAt, type Row } from "./bmad.ts";
+import {
+  claimRef,
+  history,
+  isLive,
+  MAIN,
+  mainSha,
+  NS,
+  readAll,
+  readMine,
+  setMine,
+  sync,
+  view,
+  write,
+  type ClaimRecord,
+  type StoredClaim,
+} from "./claims.ts";
+import {
+  CONTRACT_VERSION,
+  VERBS,
+  type CapabilitiesOutput,
+  type Claim,
+  type ClaimOutput,
+  type EventsOutput,
+  type GateCheck,
+  type GateOutput,
+  type HeartbeatOutput,
+  type LandOutput,
+  type LaneEvent,
+  type ReadyOutput,
+  type ReleaseOutput,
+  type StatusOutput,
+  type Ticket,
+  type TicketRef,
+} from "./contract.ts";
+import { Failed, Refused } from "./errors.ts";
+import { Git } from "./git.ts";
+import { hostAdapter } from "./host.ts";
+import { laneBranch, openLane, portFor, type Lane } from "./lane.ts";
+import { firstLine } from "./proc.ts";
+
+/** An agent renews every 10 minutes or more (ADR 0001); a lease of 30 leaves room for two misses. */
+export const AGENT_TTL = 30 * 60;
+/** A person's claim lasts a working day. ADR 0001 leaves the length open. */
+export const HUMAN_TTL = 8 * 60 * 60;
+const ATTEMPTS = 8;
+
+const iso = (ms: number): string => new Date(ms).toISOString();
+
+function toTicket(initiative: string, r: Row): Ticket {
+  return {
+    initiative,
+    ticket: r.ref,
+    title: r.title,
+    epic: r.epic,
+    hitl: r.hitl,
+    plan_checkpoint: r.plan_checkpoint,
+    done_checkpoint: r.done_checkpoint,
+  };
+}
+
+/** The next record of a claim: same ticket, lane, branch and port; one generation on. */
+function successor(prev: ClaimRecord, now: number, change: Pick<ClaimRecord, "kind" | "state" | "expires" | "ttl"> & { head?: string }): ClaimRecord {
+  return {
+    lanes: 1,
+    initiative: prev.initiative,
+    ticket: prev.ticket,
+    lane: prev.lane,
+    branch: prev.branch,
+    port: prev.port,
+    human: prev.human,
+    generation: prev.generation + 1,
+    at: iso(now),
+    ...change,
+  };
+}
+
+function lost(mine: StoredClaim, cur: StoredClaim | undefined): Refused {
+  const by = cur && cur.lane !== mine.lane ? `; ${cur.lane} holds it now` : "";
+  return new Refused("lost", `this lane no longer holds ${mine.initiative} ${mine.ticket}${by}`);
+}
+
+/** This lane's claim, checked against the remote: missing is no-claim, moved is lost. */
+async function heldByMe(lane: Lane): Promise<StoredClaim> {
+  const mine = await readMine(lane);
+  if (!mine || mine.state === "released") throw new Refused("no-claim", "this lane holds no claim");
+  await sync(lane);
+  const cur = (await readAll(lane)).find((c) => c.ref === mine.ref);
+  if (!cur || cur.sha !== mine.sha) throw lost(mine, cur);
+  return mine;
+}
+
+export function capabilities(): CapabilitiesOutput {
+  return { ok: true, verb: "capabilities", contract: CONTRACT_VERSION, provider: "bmad-lanes", verbs: [...VERBS] };
+}
+
+export async function ready(cwd: string, opts: { initiative?: string | undefined }): Promise<ReadyOutput> {
+  const lane = await openLane(cwd);
+  const initiative = await resolveInitiative(lane, opts.initiative);
+  await sync(lane);
+  const main = await mainSha(lane);
+  const plan = await next(await treeAt(lane, main), initiative);
+  const now = Date.now();
+  // A ticket BMAD lists as ready to start has not landed, so a claim on it is live if held or landing.
+  const live = new Map<string, Claim>();
+  for (const c of await readAll(lane)) {
+    const v = c.initiative === initiative ? view(c, false, now) : undefined;
+    if (isLive(v)) live.set(c.ticket, v);
+  }
+  return {
+    ok: true,
+    verb: "ready",
+    initiative,
+    main,
+    ready: plan.ready.filter((r) => !live.has(r.ref)).map((r) => toTicket(initiative, r)),
+    claimed: plan.ready.flatMap((r) => {
+      const claim = live.get(r.ref);
+      return claim ? [{ ...toTicket(initiative, r), claim }] : [];
+    }),
+    blocked: plan.blocked.map((r) => toTicket(initiative, r)),
+  };
+}
+
+export async function claim(
+  cwd: string,
+  ticket: string,
+  opts: { ttl?: number | undefined; human: boolean; initiative?: string | undefined },
+): Promise<ClaimOutput> {
+  const lane = await openLane(cwd);
+  if (await lane.git.out(["status", "--porcelain", "--untracked-files=no"])) {
+    throw new Failed("error", "the lane has uncommitted changes: commit or stash them before claiming");
+  }
+  const initiative = await resolveInitiative(lane, opts.initiative);
+  await sync(lane);
+  const main = await mainSha(lane);
+  const plan = await next(await treeAt(lane, main), initiative);
+  const row = [...plan.ready, ...plan.inProgress, ...plan.blocked, ...plan.refine].find((r) => r.ref === ticket);
+  if (!row) throw new Failed("error", `there is no ticket ${ticket} in ${initiative}`);
+  const isReady = plan.ready.includes(row);
+  const landed = !isReady && LANDED_STATUSES.has(row.status);
+  const ref = claimRef(initiative, ticket);
+  const ttl = opts.ttl ?? (opts.human ? HUMAN_TTL : AGENT_TTL);
+
+  for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
+    if (attempt > 0) await sync(lane);
+    const all = await readAll(lane);
+    const cur = all.find((c) => c.ref === ref);
+    const now = Date.now();
+    const v = cur ? view(cur, landed, now) : undefined;
+    const renewing = cur !== undefined && v?.state === "held" && cur.lane === lane.id;
+    if (isLive(v) && !renewing) throw new Refused("held", `${initiative} ${ticket} is held by ${v.lane}`, { holder: v });
+    if (!isReady && !renewing) {
+      const why = plan.blocked.includes(row) ? "its prerequisites have not landed" : `its status there is "${row.status}"`;
+      throw new Refused("not-ready", `BMAD does not list ${ticket} as ready to start on origin/main: ${why}`);
+    }
+    if (row.hitl && !opts.human) {
+      throw new Refused("needs-human", `${ticket} is marked hitl: a person does part of the work, so a person claims it, with --human`);
+    }
+    const takeover = cur && v?.state === "expired" && cur.lane !== lane.id ? { from: cur.lane, generation: cur.generation } : null;
+    const taken = new Set(all.filter((c) => c.lane !== lane.id && isLive(view(c, false, now))).map((c) => c.port));
+    const rec: ClaimRecord = {
+      lanes: 1,
+      kind: renewing ? "renew" : takeover ? "takeover" : "claim",
+      state: "held",
+      initiative,
+      ticket,
+      lane: lane.id,
+      generation: (cur?.generation ?? 0) + 1,
+      at: iso(now),
+      expires: iso(now + ttl * 1000),
+      ttl,
+      branch: laneBranch(row.epic, row.ref, row.title),
+      port: renewing ? cur.port : portFor(lane.id, taken),
+      human: opts.human,
+      ...(takeover ? { from: takeover.from } : {}),
+    };
+    const sha = await write(lane, ref, cur?.sha ?? null, rec);
+    if (sha === "rejected") continue; // someone moved the ref first: read it again
+    await setMine(lane, sha);
+    await switchTo(lane, rec.branch, main);
+    const claimed = view(rec, false, now);
+    if (!claimed) throw new Failed("error", "a new claim has no view");
+    return { ok: true, verb: "claim", claim: claimed, lane: { id: lane.id, port: rec.port }, takeover };
+  }
+  throw new Failed("error", `the claim on ${ticket} kept changing while this lane tried to take it; try again`);
+}
+
+interface Worktree {
+  path: string;
+  branch: string | null;
+}
+
+async function worktrees(lane: Lane): Promise<Worktree[]> {
+  const out = await lane.git.out(["worktree", "list", "--porcelain"]);
+  return out.split("\n\n").flatMap((block) => {
+    const path = /^worktree (.+)$/m.exec(block)?.[1];
+    return path ? [{ path, branch: /^branch (.+)$/m.exec(block)?.[1] ?? null }] : [];
+  });
+}
+
+function samePath(a: string, b: string): boolean {
+  try {
+    return realpathSync(a) === realpathSync(b);
+  } catch {
+    return a === b;
+  }
+}
+
+/**
+ * Puts the lane on its claim's branch: from the branch on origin if a previous lane pushed it,
+ * else from main. A worktree of this clone that still has the branch checked out belongs to a
+ * lane whose claim was just taken over; it is detached first, keeping its HEAD and its files.
+ */
+async function switchTo(lane: Lane, branch: string, main: string): Promise<void> {
+  const head = `refs/heads/${branch}`;
+  const start = `${NS}/start`;
+  const fetched = await lane.git.run(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "origin", `+${head}:${start}`]);
+  const from = fetched.code === 0 ? await lane.git.out(["rev-parse", start]) : main;
+  await lane.git.run(["update-ref", "-d", start]);
+
+  await lane.git.run(["worktree", "prune"]);
+  for (const wt of await worktrees(lane)) {
+    if (wt.branch === head && !samePath(wt.path, lane.top)) await new Git(wt.path).out(["checkout", "--quiet", "--detach"]);
+  }
+  if ((await lane.git.run(["symbolic-ref", "--quiet", "HEAD"])).stdout.trim() === head) return;
+  const local = (await lane.git.run(["rev-parse", "--verify", "--quiet", head])).stdout.trim();
+  const ahead = local !== "" && local !== from && (await lane.git.test(["merge-base", "--is-ancestor", from, local]));
+  await lane.git.out(ahead ? ["checkout", "--quiet", branch] : ["checkout", "--quiet", "-B", branch, from]);
+}
+
+export async function heartbeat(cwd: string, opts: { ttl?: number | undefined }): Promise<HeartbeatOutput> {
+  const lane = await openLane(cwd);
+  const mine = await heldByMe(lane);
+  const now = Date.now();
+  if (mine.state === "landing") {
+    const v = view(mine, false, now);
+    if (v) return { ok: true, verb: "heartbeat", claim: v };
+  }
+  const ttl = opts.ttl ?? mine.ttl ?? AGENT_TTL;
+  const rec = successor(mine, now, { kind: "renew", state: "held", expires: iso(now + ttl * 1000), ttl });
+  const sha = await write(lane, mine.ref, mine.sha, rec);
+  if (sha === "rejected") throw lost(mine, undefined);
+  await setMine(lane, sha);
+  const v = view(rec, false, now);
+  if (!v) throw new Failed("error", "a renewed claim has no view");
+  return { ok: true, verb: "heartbeat", claim: v };
+}
+
+export async function release(cwd: string): Promise<ReleaseOutput> {
+  const lane = await openLane(cwd);
+  const mine = await heldByMe(lane);
+  const rec = successor(mine, Date.now(), { kind: "release", state: "released", expires: null, ttl: null });
+  const sha = await write(lane, mine.ref, mine.sha, rec);
+  if (sha === "rejected") throw lost(mine, undefined);
+  await setMine(lane, null);
+  return { ok: true, verb: "release", released: { initiative: rec.initiative, ticket: rec.ticket, generation: rec.generation } };
+}
+
+export async function land(cwd: string): Promise<LandOutput> {
+  const host = hostAdapter();
+  const lane = await openLane(cwd);
+  const mine = await heldByMe(lane);
+  const current = (await lane.git.run(["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim();
+  if (current !== mine.branch) {
+    throw new Failed("error", `the lane is on ${current || "a detached HEAD"}, not on its claim's branch ${mine.branch}`);
+  }
+  const pushed = await lane.git.run(["push", "--quiet", "origin", `HEAD:refs/heads/${mine.branch}`]);
+  if (pushed.code !== 0) {
+    const why = firstLine(pushed.stderr);
+    throw new Failed(/rejected|non-fast-forward|fetch first/i.test(pushed.stderr) ? "error" : "unreachable", `cannot push ${mine.branch}: ${why}`);
+  }
+  const head = await lane.git.out(["rev-parse", "HEAD"]);
+  const now = Date.now();
+  let rec: ClaimRecord = mine;
+  if (mine.state !== "landing" || mine.head !== head) {
+    rec = successor(mine, now, { kind: "land", state: "landing", expires: null, ttl: null, head });
+    const sha = await write(lane, mine.ref, mine.sha, rec);
+    if (sha === "rejected") throw lost(mine, undefined);
+    await setMine(lane, sha);
+  }
+  const v = view(rec, false, now);
+  if (!v) throw new Failed("error", "a landing claim has no view");
+  return { ok: true, verb: "land", claim: v, head, host: { adapter: host.name, operations: await host.land(mine.branch, head) } };
+}
+
+/** The tickets whose work is on main, as `<initiative>/<ticket>`, for the initiatives given. */
+async function landedOnMain(lane: Lane, main: string, initiatives: Iterable<string>): Promise<Set<string>> {
+  const landed = new Set<string>();
+  const wanted = [...new Set(initiatives)];
+  if (wanted.length === 0) return landed;
+  const tree = await treeAt(lane, main);
+  for (const initiative of wanted) {
+    try {
+      for (const t of (await bmadStatus(tree, initiative)).tickets) {
+        if (LANDED_STATUSES.has(t.status)) landed.add(`${initiative}/${t.ref}`);
+      }
+    } catch (e) {
+      if (!(e instanceof Failed) || e.reason !== "error") throw e; // an initiative not on main: nothing of it landed
+    }
+  }
+  return landed;
+}
+
+export async function status(cwd: string): Promise<StatusOutput> {
+  const lane = await openLane(cwd);
+  await sync(lane);
+  const main = await mainSha(lane);
+  const all = (await readAll(lane)).filter((c) => c.state !== "released");
+  const landed = await landedOnMain(lane, main, all.map((c) => c.initiative));
+  const now = Date.now();
+  const claims = all
+    .flatMap((c) => view(c, landed.has(`${c.initiative}/${c.ticket}`), now) ?? [])
+    .sort((a, b) => `${a.initiative}/${a.ticket}`.localeCompare(`${b.initiative}/${b.ticket}`));
+  return { ok: true, verb: "status", claims };
+}
+
+export async function events(cwd: string): Promise<EventsOutput> {
+  const lane = await openLane(cwd);
+  await sync(lane);
+  const tips = (await readAll(lane)).map((c) => c.sha);
+  const out: LaneEvent[] = (await history(lane, tips)).map((r) => ({
+    initiative: r.initiative,
+    ticket: r.ticket,
+    at: r.at,
+    kind: r.kind,
+    lane: r.lane,
+    generation: r.generation,
+    ...(r.kind === "takeover" && r.from ? { from: r.from } : {}),
+  }));
+  out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at) || a.ticket.localeCompare(b.ticket) || a.generation - b.generation);
+  return { ok: true, verb: "events", events: out };
+}
+
+/** The ticket a branch with no claim carries: one whose status it changes from the fork point. */
+async function carriedTicket(lane: Lane, from: string, head: string): Promise<TicketRef | null> {
+  const folder = await outputFolder(lane, head);
+  const listed = await lane.git.run(["ls-tree", "-d", "--name-only", head, "--", `${folder}/`]);
+  const containers = listed.stdout.split("\n").filter(Boolean).map((p) => basename(p));
+  for (const initiative of containers) {
+    try {
+      const before = new Map((await bmadStatus(await treeAt(lane, from), initiative)).tickets.map((t) => [t.ref, t.status]));
+      for (const t of (await bmadStatus(await treeAt(lane, head), initiative)).tickets) {
+        if (t.status && t.status !== before.get(t.ref)) return { initiative, ticket: t.ref };
+      }
+    } catch (e) {
+      if (!(e instanceof Failed) || e.reason !== "error") throw e; // not a ticket container
+    }
+  }
+  return null;
+}
+
+export async function gate(cwd: string, opts: { branch: string; base?: string | undefined }): Promise<GateOutput> {
+  const lane = await openLane(cwd);
+  const baseName = opts.base ?? MAIN;
+  await sync(lane, [`+refs/heads/${baseName}:${NS}/gate/base`, `+refs/heads/${opts.branch}:${NS}/gate/head`]);
+  const base = await lane.git.out(["rev-parse", `${NS}/gate/base`]);
+  const head = await lane.git.out(["rev-parse", `${NS}/gate/head`]);
+  const all = await readAll(lane);
+  const now = Date.now();
+
+  const byBranch = all
+    .filter((c) => c.branch === opts.branch && c.state !== "released")
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const forkPoint = await lane.git.out(["merge-base", base, head]);
+  const ticket: TicketRef | null = byBranch
+    ? { initiative: byBranch.initiative, ticket: byBranch.ticket }
+    : await carriedTicket(lane, forkPoint, head);
+
+  const checks: GateCheck[] = [];
+  if (ticket) {
+    const { initiative } = ticket;
+    const c = all.find((x) => x.ref === claimRef(initiative, ticket.ticket));
+    const v = c ? view(c, false, now) : undefined;
+    const holds = isLive(v) && v.branch === opts.branch;
+    checks.push({
+      name: "claim-held",
+      ok: holds,
+      detail: holds ? `${v.state} by ${v.lane}` : v ? `the claim is ${v.state}, by ${v.lane}` : "nobody claimed this ticket",
+    });
+
+    const onBase = await next(await treeAt(lane, base), initiative);
+    const row = [...onBase.ready, ...onBase.inProgress, ...onBase.blocked, ...onBase.refine].find((r) => r.ref === ticket.ticket);
+    const waits = !row || onBase.blocked.includes(row);
+    checks.push({
+      name: "prerequisites-landed",
+      ok: !waits,
+      detail: !row ? `${ticket.ticket} is not in the plan on ${baseName}` : waits ? `it waits on its prerequisites on ${baseName}` : "all landed",
+    });
+
+    const onHead = (await bmadStatus(await treeAt(lane, head), initiative)).tickets.find((t) => t.ref === ticket.ticket);
+    const st = onHead?.status ?? "";
+    checks.push({ name: "status-built", ok: LANDED_STATUSES.has(st), detail: `its status on the branch is "${st}"` });
+  }
+  const upToDate = await lane.git.test(["merge-base", "--is-ancestor", base, head]);
+  checks.push({
+    name: "up-to-date",
+    ok: upToDate,
+    detail: upToDate ? `contains ${baseName}` : `${baseName} has moved on: merge or rebase it in`,
+  });
+
+  if (checks.every((x) => x.ok)) return { ok: true, verb: "gate", ticket, checks };
+  const failing = checks.filter((x) => !x.ok).map((x) => x.name);
+  throw new Refused("gate", `the ticket gate fails: ${failing.join(", ")}`, { checks });
+}
