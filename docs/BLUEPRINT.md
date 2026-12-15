@@ -2,7 +2,8 @@
 
 How the two tools are joined, what each owns, and where the seams are. Designed and dogfooded
 on BMAD Method 6.11.0 and beads 1.2.2 (Dolt backend), August 2026; re-validated by
-`scripts/canary.py` on 6.12.0 / 1.3.0 (September 2026) and 6.12.4 / 1.3.1 (October 2026).
+`scripts/canary.py` on 6.12.0 / 1.3.0 (September 2026), 6.12.4 / 1.3.1 (October 2026) and
+6.12.4 / 1.4.0 (December 2026).
 
 ## 1. The problem this solves
 
@@ -214,6 +215,11 @@ an *export* for viewers and migration, not the source of truth; the template doe
   and is allowed to fail until the bridge supports BMAD 7 (#79). Pin with `BMAD_VERSION` / `BD_VERSION` when
   a team wants the tested pair. bd 1.3 is the minimum: `claim` uses `--if-assignee`, and `sync`
   closes a done story as its assignee because 1.3 refuses anyone else.
+- **A database older than bd.** bd 1.4 refuses a beads database an older bd made until someone
+  runs `bd migrate schema`. The migration is one-way: bd releases built for the older schema then
+  refuse the database, so every clone that shares it needs the new bd first. bd tells agents to
+  leave that decision to the operator. The bridge never migrates: `doctor` fails, and every
+  command stops with one line naming both choices (#82).
 - **Epic-level dependencies cost edges.** "Epic 2 depends on Epic 1" is |E1| + |E2| edges via
   the milestone, not |E1|×|E2|. Fine at tens of stories; revisit if an epic has hundreds.
 

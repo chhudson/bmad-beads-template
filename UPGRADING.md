@@ -30,6 +30,12 @@ the steps below for every release it crosses. See the README section "Updating f
   project, stopped with `--user-name is gone`. It now installs the newest BMAD 6 and refuses 7, and
   `task bmad:update` updates within BMAD 6. Until the bridge supports BMAD 7, install BMAD by hand
   only as `npx bmad-method@6 install`: without `@6`, its `--yes` installs BMAD 7 over the project.
+- bd 1.4.0 is now the validated bd (#82), so `doctor` warns on older ones. Moving a project to
+  bd 1.4 takes `bd migrate schema`, once per beads database: bd 1.4 refuses a database an older
+  bd made until someone runs it. It is one-way, and older bd releases then refuse the migrated
+  database, so on a database shared through a remote, upgrade bd in every clone before anyone
+  pulls the migrated one. Until the migration, `doctor` fails and the bridge's commands stop with
+  a one-line explanation rather than bd's full refusal.
 
 ## v0.5.0
 

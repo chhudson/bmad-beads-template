@@ -20,6 +20,10 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).parent))
 import bmad_beads as bb  # noqa: E402
 
+# bd 1.4.0's stderr on opening a database bd 1.3.1 made, without and with --json (#82).
+SCHEMA_GATE = {form: (Path(__file__).parent / "fixtures" / f"bd-1.4.0-schema-gate.{form}").read_text(encoding="utf-8")
+               for form in ("txt", "json")}
+
 EPICS = """---
 stepsCompleted: [1, 2, 3, 4]
 ---
@@ -320,6 +324,44 @@ class BDWrapperTests(unittest.TestCase):
         self.assertEqual(cm.exception.returncode, bb.BD_GUARD_MISMATCH)
 
 
+class SchemaGateTests(unittest.TestCase):
+    """#82: bd 1.4 refuses a database at an older schema until someone consents to a one-way
+    migration, and the bridge used to pass bd's whole explanation through."""
+
+    def refusing(self, stderr: str):
+        failed = mock.Mock(returncode=1, stdout="", stderr=stderr)
+        return mock.patch.object(bb.subprocess, "run", return_value=failed)
+
+    def test_both_forms_recognised(self):
+        for form, text in SCHEMA_GATE.items():
+            with self.subTest(form=form):
+                self.assertEqual(bb.schema_gate(text), (66, 74))
+
+    def test_other_failures_are_not_the_gate(self):
+        for text in ("", "[]", "assignee mismatch", "Error: no beads database found",
+                     '{"error": "invalid status: review"}'):
+            with self.subTest(text=text):
+                self.assertIsNone(bb.schema_gate(text))
+
+    def test_one_line_that_leaves_the_decision_to_the_operator(self):
+        for form, text in SCHEMA_GATE.items():
+            with self.subTest(form=form):
+                with self.refusing(text), self.assertRaises(bb.BDSchemaGate) as cm:
+                    bb.BD(Path(".")).list(status="open")
+                msg = str(cm.exception)
+                self.assertNotIn("\n", msg)
+                self.assertIn("bd list -n 0 --status open failed: beads database is at schema v66 and this bd needs v74", msg)
+                self.assertIn("The operator decides, not an agent: `bd migrate schema`", msg)
+                self.assertNotIn("BD_ALLOW_MIGRATE", msg)  # bd's own bypass; not the bridge's to offer
+                self.assertEqual(cm.exception.returncode, 1)
+
+    def test_main_reports_it_in_one_line(self):
+        with self.refusing(SCHEMA_GATE["json"]), contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(bb.main(["status"]), 1)
+        self.assertEqual(err.getvalue().count("\n"), 1, err.getvalue())
+        self.assertRegex(err.getvalue(), r"^error: bd list .*failed: beads database is at schema v66 ")
+
+
 class SyncRemoteTests(unittest.TestCase):
     """#49: doctor says where `bd dolt push` sends this project's beads, and fails on the template."""
 
@@ -403,6 +445,19 @@ class NoDatabaseBD:
         return self.run("list")
 
 
+class SchemaGateBD:
+    """bd 1.4 on a database bd 1.3 made: `bd where` still answers, and anything that opens the
+    database refuses (#82)."""
+
+    def run(self, *args, **kw):
+        if args[0] == "where":
+            return {"path": "/p/.beads", "database_path": "/p/.beads/embeddeddolt", "schema_version": 1}
+        raise bb.BDSchemaGate(args, 66, 74, 1)
+
+    def list(self, **filters):
+        return self.run("list")
+
+
 class DatabaseFindingTests(unittest.TestCase):
     """#61: doctor printed `doctor: OK` in a clone with no beads database."""
 
@@ -416,28 +471,48 @@ class DatabaseFindingTests(unittest.TestCase):
             with self.subTest(where=where):
                 self.assertEqual(bb.database_finding(where, RuntimeError("boom"))[0], "warn")
 
+    def test_schema_gate_fails(self):
+        where = {"path": "/p/.beads", "database_path": "/p/.beads/embeddeddolt"}
+        level, msg = bb.database_finding(where, bb.BDSchemaGate(("config", "get", "status.custom"), 66, 74, 1))
+        self.assertEqual(level, "fail")
+        self.assertTrue(msg.startswith("beads database is at schema v66"), msg)
+
+    def doctor(self, fake: object, with_sprint_status: bool) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            files = {".beads/config.yaml": "", "_bmad/bmm/config.yaml": ""}
+            if with_sprint_status:
+                files["_bmad-output/implementation-artifacts/sprint-status.yaml"] = "development_status:\n  1-1-a: backlog\n"
+            for path, text in files.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text, encoding="utf-8")
+            version = mock.Mock(stdout="bd version 1.3.1 (Homebrew)\n", returncode=0)
+            out = io.StringIO()
+            with mock.patch.object(bb, "BD", lambda *a, **k: fake), \
+                    mock.patch.object(bb, "project_root", lambda: root), \
+                    mock.patch.object(bb.shutil, "which", lambda _: "/usr/local/bin/bd"), \
+                    mock.patch.object(bb.subprocess, "run", lambda *a, **k: version), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+                code = bb.main(["doctor"])
+        return code, out.getvalue()
+
     def test_doctor_fails_in_a_clone_without_a_database(self):
         # Without sprint-status.yaml, doctor used to print `doctor: OK`; with it, it died in load_index.
         for with_sprint_status in (False, True):
-            with self.subTest(with_sprint_status=with_sprint_status), tempfile.TemporaryDirectory() as d:
-                root = Path(d)
-                files = {".beads/config.yaml": "", "_bmad/bmm/config.yaml": ""}
-                if with_sprint_status:
-                    files["_bmad-output/implementation-artifacts/sprint-status.yaml"] = "development_status:\n  1-1-a: backlog\n"
-                for path, text in files.items():
-                    (root / path).parent.mkdir(parents=True, exist_ok=True)
-                    (root / path).write_text(text, encoding="utf-8")
-                version = mock.Mock(stdout="bd version 1.3.1 (Homebrew)\n", returncode=0)
-                out = io.StringIO()
-                with mock.patch.object(bb, "BD", lambda *a, **k: NoDatabaseBD()), \
-                        mock.patch.object(bb, "project_root", lambda: root), \
-                        mock.patch.object(bb.shutil, "which", lambda _: "/usr/local/bin/bd"), \
-                        mock.patch.object(bb.subprocess, "run", lambda *a, **k: version), \
-                        contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-                    code = bb.main(["doctor"])
-                self.assertEqual(code, 1, out.getvalue())
-                self.assertIn("✗ no beads database here", out.getvalue())
-                self.assertIn("doctor: 1 hard failure(s)", out.getvalue())
+            with self.subTest(with_sprint_status=with_sprint_status):
+                code, out = self.doctor(NoDatabaseBD(), with_sprint_status)
+                self.assertEqual(code, 1, out)
+                self.assertIn("✗ no beads database here", out)
+                self.assertIn("doctor: 1 hard failure(s)", out)
+
+    def test_doctor_fails_when_bd_refuses_the_schema(self):
+        # #82: doctor said OK, with bd's whole refusal as a warning, while sync and claim failed hard.
+        for with_sprint_status in (False, True):
+            with self.subTest(with_sprint_status=with_sprint_status):
+                code, out = self.doctor(SchemaGateBD(), with_sprint_status)
+                self.assertEqual(code, 1, out)
+                self.assertIn("✗ beads database is at schema v66 and this bd needs v74", out)
+                self.assertIn("doctor: 1 hard failure(s)", out)
 
 
 class OverrideTests(unittest.TestCase):
@@ -790,6 +865,14 @@ class ImportCommandTests(ImportCase):
         self.assertEqual(len(self.bd.mutations("create")), 6)  # 2 epics, 3 stories, 1 milestone
         self.assertEqual(self.blockers("Story 1.2: Seed data"), {"Story 1.1: Schema exists"})
 
+    def test_schema_gate_stops_the_import(self):
+        # #82: a refused `dep add` was printed and skipped, once per dependency, before `done:`.
+        gate = bb.BDSchemaGate(("dep", "add"), 66, 74, 1)
+        with mock.patch.object(self.bd, "dep_add", side_effect=gate):
+            self.assertEqual(self.imp(), 1)
+        self.assertNotIn("done:", self.out.getvalue())
+        self.assertEqual(self.err.getvalue().count("schema v66"), 1, self.err.getvalue())
+
     def test_rerun_is_idempotent(self):
         self.imp()
         self.bd.calls.clear()
@@ -888,6 +971,14 @@ class ClaimCommandTests(CommandTestCase):
         self.assertEqual(self.claim(), 1)
         self.assertIn("already claimed by them", self.err.getvalue())
         self.assertEqual(self.bd.calls, [])
+
+    def test_schema_gate_is_not_a_claim_conflict(self):
+        # #82: the gate can engage mid-session, at the claim itself; "pick another story" is wrong then.
+        self.bd.story("1-1-a", 1)
+        with mock.patch.object(self.bd, "update", side_effect=bb.BDSchemaGate(("update",), 66, 74, 1)):
+            self.assertEqual(self.claim(), 1)
+        self.assertIn("schema v66", self.err.getvalue())
+        self.assertNotIn("pick another story", self.err.getvalue())
 
     def test_open_but_assigned_to_another_refused(self):
         self.bd.story("1-1-a", 1, assignee="them")

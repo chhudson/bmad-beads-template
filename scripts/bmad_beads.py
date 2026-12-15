@@ -71,7 +71,7 @@ BD_HELD = {"blocked", "deferred"}
 
 # The pair the bridge was last validated on end to end (scripts/canary.py). doctor warns on a
 # difference; it does not fail, since the bridge only reads public shapes.
-VALIDATED = {"BMAD": "6.12.4", "bd": "1.3.1"}
+VALIDATED = {"BMAD": "6.12.4", "bd": "1.4.0"}
 
 # The template's own repo. A project whose beads remote is this would publish its beads there on
 # every `bd dolt push` (#49); bootstrap.sh refuses such an origin with the same pattern.
@@ -138,6 +138,41 @@ class BDError(RuntimeError):
         self.returncode = returncode
 
 
+class BDSchemaGate(BDError):
+    """bd ≥ 1.4 refused the database: its schema is older than this bd's, and bd no longer migrates
+    one without consent (#82). The migration is one-way, so it is the operator's decision. bd says
+    as much to agents, so the message must not read as an instruction to run it."""
+
+    def __init__(self, args: tuple[str, ...], current: int, required: int, returncode: int):
+        self.current, self.required = current, required
+        self.message = (f"beads database is at schema v{current} and this bd needs v{required}; bd no longer "
+                        "migrates without consent. The operator decides, not an agent: `bd migrate schema` "
+                        "upgrades it one way (older bd releases then refuse it, so every clone that shares it "
+                        "needs this bd first), or keep using the bd release that made it")
+        super().__init__(f"bd {' '.join(args)} failed: {self.message}", returncode)
+
+
+# bd 1.4.0 prints the refusal on stderr, as prose by default and as JSON carrying `migrate_consent`
+# under --json; the JSON's `error` says the same in other words.
+_GATE_TEXT = re.compile(r"schema (?:is at )?v(\d+); this bd (?:release uses schema|requires) v(\d+)")
+
+
+def schema_gate(output: str) -> tuple[int, int] | None:
+    """(current, required) schema versions when bd refused the database for want of consent to
+    migrate it, else None."""
+    try:
+        data = json.loads(output)
+    except json.JSONDecodeError:
+        data = None
+    consent = data.get("migrate_consent") if isinstance(data, dict) else None
+    if isinstance(consent, dict):
+        cur, req = consent.get("current_version"), consent.get("required_version")
+        if isinstance(cur, int) and isinstance(req, int):
+            return cur, req
+    m = _GATE_TEXT.search(output)
+    return (int(m[1]), int(m[2])) if m else None
+
+
 class BD:
     def __init__(self, cwd: Path, dry_run: bool = False, verbose: bool = False, actor: str | None = None):
         self.cwd, self.dry_run, self.verbose, self.actor = cwd, dry_run, verbose, actor
@@ -155,6 +190,9 @@ class BD:
             return None
         res = subprocess.run(cmd, cwd=self.cwd, env=self.env, capture_output=True, text=True)
         if res.returncode != 0:
+            gate = schema_gate(res.stderr) or schema_gate(res.stdout)
+            if gate:
+                raise BDSchemaGate(args, *gate, res.returncode)
             raise BDError(f"bd {' '.join(args)} failed: {res.stderr.strip() or res.stdout.strip()}", res.returncode)
         if not json_out:
             return res.stdout
@@ -602,6 +640,8 @@ def cmd_import(args: argparse.Namespace) -> int:
             bd.dep_add(dep, blocker)
             deps += 1
             print(f"  ⇢ {dep} blocked by {blocker}  ({why})")
+        except BDSchemaGate:
+            raise  # every later bd call would refuse too
         except RuntimeError as ex:
             print(f"  ! {why}: {ex}")
     print(f"done: {created} created, {updated} retitled, {deps} dependencies added" + ("  (dry run)" if args.dry_run else ""))
@@ -840,6 +880,8 @@ def cmd_claim(args: argparse.Namespace) -> int:
         forced = bid not in ready
     try:
         bd.update(bid, claim=True)  # idempotent for the current holder
+    except BDSchemaGate:
+        raise  # not a claim conflict: "pick another story" would be the wrong advice
     except BDError as ex:
         print(f"claim: {bid} ({key}) not claimed — {str(ex).splitlines()[0]}", file=sys.stderr)
         print("        pick another story (bd ready) or ask the holder to release it", file=sys.stderr)
@@ -919,7 +961,10 @@ def metrics_finding(status: str) -> tuple[str, str]:
 def database_finding(where: object, error: Exception) -> tuple[str, str]:
     """doctor's verdict when bd could not read the project's config. A fresh clone has the
     committed .beads/config.yaml but not the database, which is gitignored (#61); `bd where`
-    then reports no `database_path`. Any other failure stays a warning."""
+    then reports no `database_path`. bd ≥ 1.4 refusing an older schema fails too, since every
+    bridge command would (#82). Any other failure stays a warning."""
+    if isinstance(error, BDSchemaGate):
+        return "fail", error.message
     if isinstance(where, dict) and not where.get("database_path"):
         return "fail", "no beads database here (a fresh clone?) — run scripts/bootstrap.sh, which fetches it with `bd bootstrap`"
     return "warn", f"could not read beads config: {error}"

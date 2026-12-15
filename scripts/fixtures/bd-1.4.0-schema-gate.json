@@ -1,0 +1,28 @@
+{
+  "error": "database schema is at v66; this bd requires v74 (8 pending migration(s)), and bd no longer migrates a database without explicit consent",
+  "hint": "Operator decision required: this database is at schema v66 and this bd requires v74. Migrating is ONE-WAY — bd releases built for an older schema refuse the migrated database, and whether one still has to open it is not observable from this process. Do NOT auto-run the migration or set a consent environment variable to get past this refusal: surface migrate_consent.options to the operator and let them choose.",
+  "migrate_consent": {
+    "current_version": 66,
+    "human_decision_required": true,
+    "options": [
+      {
+        "commands": [
+          "bd migrate schema"
+        ],
+        "id": "migrate",
+        "risk": "one-way: v66 -\u003e v74; bd releases built for an older schema refuse the migrated database",
+        "when": "the operator chooses to upgrade this database, and nothing that still opens it runs a bd release built for an older schema (confirmed with the operator)"
+      },
+      {
+        "commands": [],
+        "id": "keep",
+        "risk": "none to the database; this bd release refuses it until it is migrated, so keep using the release that matches it",
+        "when": "something still has to open this database with a bd release built for schema v66"
+      }
+    ],
+    "pending": 8,
+    "required_version": 74,
+    "severity": "blocking"
+  },
+  "schema_version": 1
+}
