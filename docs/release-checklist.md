@@ -64,22 +64,28 @@ owner's to do; agents prepare and report.
 9. Set the version in `package.json`, `plugin/.claude-plugin/plugin.json` and the plugin's entry
    in `.claude-plugin/marketplace.json`; a test fails when they differ. For the first release,
    also remove `"private": true`.
-10. Land `v1` on `main` through one pull request (first release), tag `bmad-lanes--v<version>`,
-    and run `npm publish`. Never tag `v<version>` in this repository: v0's updater moves a
-    project to the newest tag shaped exactly `vX.Y.Z`, and would take it for a template release
-    (ADR 0004). Measured 2026-12-15 (spikes repository, spike 6): with v1 tagged `v1.0.0`, a
-    v0.5.0 project's updater would have merged 72 files of bmad-lanes' source into it; tagged
-    `bmad-lanes--v1.0.0`, it offered the ordinary v0.5.1 update. Measured again 2026-12-15 with
-    v1 on main, which spike 6 did not record: in a bare copy of this repository with main
-    fast-forwarded to v1 and HEAD on main, projects made from v0.5.0 and v0.5.1, and one with
-    no `.template-version`, ran their own updaters. Each was offered v0.5.1, or nothing new,
-    and once `v0.5.2` was tagged on `release/v0.5.2`, v0.5.2; the v0.5.1 project's six files
-    were exactly the release's, and no project saw a file of v1's. `npm version` makes a
-    `v<version>` tag, so set the version by hand (step 9) or run it with `--no-git-tag-version`.
-    `claude plugin tag plugin` adds the plugin's own tag, `lanes--v<version>`, after checking
-    that the manifest and the marketplace entry agree. First release: `npm deprecate
-    bmad-lanes@0.0.1 "placeholder; use 1.0.0 or later"`, then check that `npm view bmad-lanes
-    dist-tags` shows `latest` at the new version.
+10. Land the release on `main` through a pull request, tag `bmad-lanes--v<version>`, and run `npm
+    publish`. First release: `v1` lands as a fast-forward, so each of its commits keeps its SHA (ADR
+    0002 cites four). Main's branch protection requires linear history and the check `test`, which
+    `.github/workflows/test.yml` reports; GitHub's rebase merge gives every commit a new SHA and a
+    squash makes one commit, and neither keeps the cited ones. So push `v1`, open its pull request
+    into `main`, and once `test` has passed on its head, push that commit: `git push origin
+    v1:main`. GitHub's docs call this an indirect merge and mark the pull request merged; a commit
+    whose required checks passed may be pushed to a protected branch. The release's tags go on that
+    commit. Never tag `v<version>` in this repository: v0's updater moves a project to the newest
+    tag shaped exactly `vX.Y.Z`, and would take it for a template release (ADR 0004). Measured
+    2026-12-15 (spikes repository, spike 6): with v1 tagged `v1.0.0`, a v0.5.0 project's updater
+    would have merged 72 files of bmad-lanes' source into it; tagged `bmad-lanes--v1.0.0`, it
+    offered the ordinary v0.5.1 update. Measured again 2026-12-15 with v1 on main, which spike 6 did
+    not record: in a bare copy of this repository with main fast-forwarded to v1 and HEAD on main,
+    projects made from v0.5.0 and v0.5.1, and one with no `.template-version`, ran their own
+    updaters. Each was offered v0.5.1, or nothing new, and once `v0.5.2` was tagged on
+    `release/v0.5.2`, v0.5.2; the v0.5.1 project's six files were exactly the release's, and no
+    project saw a file of v1's. `npm version` makes a `v<version>` tag, so set the version by hand
+    (step 9) or run it with `--no-git-tag-version`. `claude plugin tag plugin` adds the plugin's own
+    tag, `lanes--v<version>`, after checking that the manifest and the marketplace entry agree.
+    First release: `npm deprecate bmad-lanes@0.0.1 "placeholder; use 1.0.0 or later"`, then check
+    that `npm view bmad-lanes dist-tags` shows `latest` at the new version.
 
 ## After the first release
 

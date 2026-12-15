@@ -1,0 +1,37 @@
+# This repository's own CI: the typecheck and the acceptance suite (test/README.md), on every pull
+# request into main and every push to main. Branch protection on main requires the check this job
+# reports, "test", so keep the job's id and give it no other name.
+#
+# Security: it runs on `pull_request`, never `pull_request_target`, with a read-only token, and
+# uses no secrets; the checkout keeps no credentials. Actions are pinned to commit SHAs, which
+# Dependabot (.github/dependabot.yml) keeps current. Node 22 is the oldest major `engines` allows.
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test

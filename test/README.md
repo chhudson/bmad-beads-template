@@ -10,6 +10,10 @@ npm test             # builds the BMAD test project on first run, then runs ever
 npm run typecheck
 ```
 
+CI runs both on every pull request into main and every push to main, on Node 22
+(`.github/workflows/test.yml`). Main's branch protection requires the check that job reports,
+`test`.
+
 Needs Node 22.18 or later (it runs TypeScript directly), `uv` and `git`. The first run needs the
 network: it installs BMAD 7.2.1 headlessly into `node_modules/.cache/bmad-lanes-test/` and
 caches `tickets.py`'s one dependency in uv. Later runs are offline.
@@ -31,7 +35,7 @@ variable is stripped from the environment the tests run `lanes` in.
 | `acceptance/gate.test.ts` | 5, ordered landing |
 | `acceptance/contract.test.ts` | 6, visibility (the `lanes status` half); 9, add-on seam |
 | `acceptance/hitl.test.ts` | the human gates in ADR 0001's table: BMAD's `hitl`, `plan_checkpoint` and `done_checkpoint` reach every ticket, and only a person (`--human`) claims a `hitl` ticket |
-| `workflow.test.ts` | not in the conformance suite: the ticket-gate workflow the installer writes (`assets/github/workflows/lanes-gate.yml`), checked against GitHub's hardening rules, each check shown to catch a planted mistake, and run through `actionlint` when it is installed |
+| `workflow.test.ts` | not in the conformance suite: the ticket-gate workflow the installer writes (`assets/github/workflows/lanes-gate.yml`) and this repository's CI (`.github/workflows/test.yml`, whose job must stay `test`), checked against GitHub's hardening rules, each check shown to catch a planted mistake, and run through `actionlint` when it is installed |
 | `installer.test.ts` | not in the conformance suite: `bmad-lanes install`, `update` and `protect` in a test world's checkout, `protect` against the fake GitHub |
 | `bmad-rules.test.ts` | not in the conformance suite: the installed `rules.toml` section passes BMAD's own `resolve_customization.py --check` for every customisable skill and resolves into the build skills and the dev agent; a team's rules survive; the `.gitattributes` line merges two lanes' `deferred-work.md` without a conflict, beside a control file that conflicts |
 | `lane-setup.test.ts` | not in the conformance suite: `bmad-lanes lane` makes a worktree that claims, builds and lands; the pre-push guard refuses pushes to main and to claims from every worktree of the clone, lanes still works, a script a branch carries never runs on push, and a pre-push hook of the project's own is left alone |

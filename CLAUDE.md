@@ -12,7 +12,8 @@ what loads it: Claude Code reads `AGENTS.md` on its own only when there is no `C
   so the package ships compiled: `npm run build` writes `dist/` (`tsconfig.build.json`), and
   `npm pack` builds first. Two binaries: `lanes` (the contract) and `bmad-lanes` (the installer).
 - Run / test: `npm test` (the acceptance suite, see `test/README.md`; the first run installs
-  BMAD 7.2.1 into `node_modules/.cache` and needs the network), `npm run typecheck`. Run the
+  BMAD 7.2.1 into `node_modules/.cache` and needs the network), `npm run typecheck`. CI runs both
+  (`.github/workflows/test.yml`); main's branch protection requires its job, `test`. Run the
   command by hand with `node src/cli.ts <verb>` inside a BMAD 7 project's git checkout.
 - Layout: `src/cli.ts` (arguments, JSON, exit codes), `src/verbs.ts` (the verbs), `src/claims.ts`
   (claim refs on the remote), `src/bmad.ts` (`tickets.py` and snapshots of a commit),
