@@ -171,6 +171,19 @@ test("install: notes when CLAUDE.md would hide AGENTS.md from Claude Code", TIME
   assert.ok(r.json.notes?.some((n) => n.includes("@AGENTS.md")), JSON.stringify(r.json.notes));
 });
 
+test("install: says to commit only when it wrote a file", TIMEOUT, async (t) => {
+  // Found migrating a real v0.5 project: in another clone of an installed project, install only
+  // adds this clone's guard, and "commit these files" sent people looking for files to commit.
+  const { o } = await fresh(t);
+  const commitNote = (r: { json: { notes?: string[] } }): boolean => r.json.notes?.some((n) => n.startsWith("commit these files")) ?? false;
+  const first = await bmadLanes(o, "install");
+  assert.equal(commitNote(first), true, JSON.stringify(first.json.notes));
+  const again = await bmadLanes(o, "install");
+  assert.equal(again.code, 0);
+  assert.deepEqual(new Set(again.json.changes?.filter((c) => !c.path.startsWith("(")).map((c) => c.action)), new Set(["unchanged"]));
+  assert.equal(commitNote(again), false, JSON.stringify(again.json.notes));
+});
+
 test("install: a CLAUDE.md that names AGENTS.md without importing it still gets the note", TIMEOUT, async (t) => {
   // Found migrating a real v0.5 project: its CLAUDE.md said "`AGENTS.md` carries a generated copy
   // of the kernel" and imported nothing, so the Lanes section never reached Claude.

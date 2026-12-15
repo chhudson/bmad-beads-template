@@ -247,10 +247,11 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
     await mkdir(dirname(join(root, MANIFEST)), { recursive: true });
     await writeFile(join(root, MANIFEST), `${JSON.stringify(m, null, 2)}\n`);
   }
+  const wrote = changes.some((c) => c.action === "create" || c.action === "update");
   const hook = await ensureHook(root, opts.dryRun, version);
   changes.push(...hook.changes);
   if (hook.note) notes.push(hook.note);
-  if (!opts.dryRun) {
+  if (!opts.dryRun && wrote) {
     notes.push(
       `commit these files on a branch and land it through a pull request: the pre-push guard refuses pushes straight to main (\`git push --no-verify\` overrides it once). Once ${WORKFLOW} is on main, run \`npx bmad-lanes protect\` to make its check required`,
     );
