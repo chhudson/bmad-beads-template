@@ -15,12 +15,12 @@ owner's to do; agents prepare and report.
    clone, fetch and push, and `raw.githubusercontent.com` links, still reach it under the old
    name (ADR 0001's open question). GitHub keeps redirecting the old name only while no new
    repository takes it.
-3. Claim the npm name early. On 2026-12-15 `bmad-lanes` was still unregistered on npm (a fetch
-   of `bmad-lanes@0.0.0` returned 404). Until it is published, anyone can take it, and every
-   project's `.lanes/lanes` and ticket gate would then fetch their package. If v1.0 is more than
-   a few days off, publish a placeholder release, `0.0.1`, with no code and a README pointing
-   here. Publishing needs 2FA on the npm account. Then set the package to "Require two-factor
-   authentication and disallow tokens" in its settings on npmjs.com.
+3. Claim the npm name early. Done 2026-12-15: the owner published a placeholder, `0.0.1` (no
+   code, MIT, a README pointing here), through npm's staged publishing, which also left npm's own
+   `0.0.0-stage` placeholder; npm's docs say to keep that one. Until then the name was free
+   (npm returned 404), and every project's `.lanes/lanes` and ticket gate fetch from it. In the
+   package's settings on npmjs.com, choose "Require two-factor authentication and disallow bypass
+   2fa tokens".
 
 ## The rename (ADR 0001, "Name")
 
@@ -50,8 +50,8 @@ owner's to do; agents prepare and report.
     for a template release (step 1). `npm version` makes exactly that tag, so set the version by
     hand (step 10) or run it with `--no-git-tag-version`. `claude plugin tag plugin` adds the
     plugin's own tag, `lanes--v<version>`, after checking that the manifest and the marketplace
-    entry agree. First release: `npm deprecate bmad-lanes@0.0.1 "placeholder; use 1.0.0 or later"`
-    if step 3 published the placeholder.
+    entry agree. First release: `npm deprecate bmad-lanes@0.0.1 "placeholder; use 1.0.0 or later"`,
+    then check that `npm view bmad-lanes dist-tags` shows `latest` at the new version.
 12. On a real project, run `npx bmad-lanes@<version> install`, then `protect` once the workflow
     is on main. GitHub's docs did not say whether a personal account can use rulesets on a
     private repository; if `protect` is refused there, record GitHub's message here.
