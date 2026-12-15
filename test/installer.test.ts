@@ -1,0 +1,231 @@
+/**
+ * `bmad-lanes install`, `update` and `protect`, run as a person would, in a test world's checkout
+ * of a BMAD 7 project. `protect` talks to the fake GitHub on 127.0.0.1.
+ */
+
+import assert from "node:assert/strict";
+import { existsSync, statSync } from "node:fs";
+import { readFile, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { AGENTS, COMMAND, MANIFEST, WORKFLOW } from "../src/install.ts";
+import { VERSION } from "../src/package-info.ts";
+import { GATE_CHECK } from "../src/protect.ts";
+import { parse } from "yaml";
+import { FakeGitHub } from "./support/fake-github.ts";
+import { REPO_ROOT } from "./support/paths.ts";
+import { run } from "./support/proc.ts";
+import { World, type Checkout } from "./support/world.ts";
+
+const TIMEOUT = { timeout: 120_000 };
+
+interface Result {
+  code: number | null;
+  json: { ok: boolean; message?: string; changes?: Array<{ path: string; action: string; detail: string }>; notes?: string[]; checks?: string[] };
+  stderr: string;
+}
+
+async function bmadLanes(c: Checkout, ...args: string[]): Promise<Result> {
+  const r = await run(process.execPath, [join(REPO_ROOT, "src", "bmad-lanes.ts"), ...args, "--json"], { cwd: c.dir, env: c.world.env });
+  let json: Result["json"];
+  try {
+    json = JSON.parse(r.stdout) as Result["json"];
+  } catch {
+    throw new Error(`bmad-lanes ${args.join(" ")} printed no JSON (exit ${r.code}): ${r.stdout} ${r.stderr}`);
+  }
+  return { code: r.code, json, stderr: r.stderr };
+}
+
+function actions(r: Result): Record<string, string> {
+  return Object.fromEntries((r.json.changes ?? []).map((c) => [c.path, c.action]));
+}
+
+async function fresh(t: TestContext): Promise<{ w: World; o: Checkout }> {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  return { w, o: w.owner };
+}
+
+test("install: writes the workflow, the lanes command and an AGENTS.md section, keeping what AGENTS.md had", TIMEOUT, async (t) => {
+  const { o } = await fresh(t);
+  await o.write(AGENTS, "# Our agents\n\nUse tabs.\n");
+  const r = await bmadLanes(o, "install");
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.deepEqual(actions(r), { [WORKFLOW]: "create", [COMMAND]: "create", [AGENTS]: "create" });
+
+  const workflow = await o.read(WORKFLOW);
+  assert.ok(!workflow.includes("__LANES_VERSION__"), "the version is filled in");
+  assert.match(workflow, new RegExp(`LANES_VERSION: ${VERSION.replaceAll(".", "\\.")}\\n`));
+  const command = await o.read(COMMAND);
+  assert.match(command, new RegExp(`--package="bmad-lanes@${VERSION.replaceAll(".", "\\.")}" -- lanes "\\$@"`));
+  assert.equal(statSync(join(o.dir, COMMAND)).mode & 0o111, 0o111, ".lanes/lanes is executable");
+
+  const agents = await o.read(AGENTS);
+  assert.ok(agents.startsWith("# Our agents\n\nUse tabs.\n\n<!-- bmad-lanes:begin"), "the old text stays first, untouched");
+  assert.match(agents, /\.lanes\/lanes claim <ticket>/);
+  assert.match(agents, /<!-- bmad-lanes:end -->\n$/);
+
+  const manifest = JSON.parse(await o.read(MANIFEST)) as { version: string; owned: Record<string, string> };
+  assert.equal(manifest.version, VERSION);
+  assert.deepEqual(Object.keys(manifest.owned).sort(), [AGENTS, COMMAND, WORKFLOW].sort());
+});
+
+test("install: a second run changes nothing", TIMEOUT, async (t) => {
+  const { o } = await fresh(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  const before = await Promise.all([WORKFLOW, COMMAND, AGENTS, MANIFEST].map((p) => o.read(p)));
+  const again = await bmadLanes(o, "install");
+  assert.equal(again.code, 0);
+  assert.deepEqual(new Set(Object.values(actions(again))), new Set(["unchanged"]));
+  assert.deepEqual(await Promise.all([WORKFLOW, COMMAND, AGENTS, MANIFEST].map((p) => o.read(p))), before);
+});
+
+test("install: an owned file edited by hand is refused, and then nothing at all is written", TIMEOUT, async (t) => {
+  const { o } = await fresh(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  await o.write(WORKFLOW, `${await o.read(WORKFLOW)}# a local change\n`);
+  await rm(join(o.dir, COMMAND));
+
+  const refused = await bmadLanes(o, "install");
+  assert.equal(refused.code, 3);
+  assert.equal(actions(refused)[WORKFLOW], "refused");
+  assert.equal(existsSync(join(o.dir, COMMAND)), false, "the missing command was not put back: a refused run writes nothing");
+
+  const forced = await bmadLanes(o, "install", "--force");
+  assert.equal(forced.code, 0);
+  assert.equal(actions(forced)[WORKFLOW], "update");
+  assert.ok(!(await o.read(WORKFLOW)).includes("# a local change"));
+  assert.ok(existsSync(join(o.dir, COMMAND)));
+});
+
+test("install: a file at an owned path that bmad-lanes did not write is refused", TIMEOUT, async (t) => {
+  const { o } = await fresh(t);
+  await o.write(WORKFLOW, "name: ours\n");
+  const refused = await bmadLanes(o, "install");
+  assert.equal(refused.code, 3);
+  assert.match(refused.json.changes?.find((c) => c.path === WORKFLOW)?.detail ?? "", /not written by bmad-lanes/);
+  assert.equal(await o.read(WORKFLOW), "name: ours\n");
+  assert.equal(existsSync(join(o.dir, MANIFEST)), false);
+});
+
+test("install: edits to AGENTS.md outside the section are kept; edits inside it are refused", TIMEOUT, async (t) => {
+  const { o } = await fresh(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  await o.write(AGENTS, `# Added on top\n\n${await o.read(AGENTS)}\nAdded below.\n`);
+  assert.equal(actions(await bmadLanes(o, "install"))[AGENTS], "unchanged");
+
+  const agents = await o.read(AGENTS);
+  await o.write(AGENTS, agents.replace("Build only a ticket you hold.", "Build anything."));
+  const refused = await bmadLanes(o, "install");
+  assert.equal(refused.code, 3);
+  assert.equal(actions(refused)[AGENTS], "refused");
+});
+
+test("update: rewrites what an older version wrote, and needs an earlier install", TIMEOUT, async (t) => {
+  const { o } = await fresh(t);
+  assert.equal((await bmadLanes(o, "update")).code, 1, "nothing to update yet");
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+
+  // Make it look as if version 0.0.0-old wrote these: old contents, with their hashes recorded.
+  const { createHash } = await import("node:crypto");
+  const manifest = JSON.parse(await o.read(MANIFEST)) as { version: string; owned: Record<string, string> };
+  const oldWorkflow = (await o.read(WORKFLOW)).replace(`LANES_VERSION: ${VERSION}`, "LANES_VERSION: 0.0.0-old");
+  await o.write(WORKFLOW, oldWorkflow);
+  manifest.owned[WORKFLOW] = createHash("sha256").update(oldWorkflow).digest("hex");
+  manifest.version = "0.0.0-old";
+  await o.write(MANIFEST, JSON.stringify(manifest));
+
+  const updated = await bmadLanes(o, "update");
+  assert.equal(updated.code, 0, JSON.stringify(updated.json));
+  assert.equal(actions(updated)[WORKFLOW], "update");
+  assert.match(await o.read(WORKFLOW), new RegExp(`LANES_VERSION: ${VERSION.replaceAll(".", "\\.")}\\n`));
+});
+
+test("install: refuses without BMAD 7, and --dry-run writes nothing", TIMEOUT, async (t) => {
+  const { w, o } = await fresh(t);
+  const dry = await bmadLanes(o, "install", "--dry-run");
+  assert.equal(dry.code, 0);
+  assert.deepEqual(new Set(Object.values(actions(dry))), new Set(["create"]));
+  for (const p of [WORKFLOW, COMMAND, AGENTS, MANIFEST]) assert.equal(existsSync(join(o.dir, p)), false, `${p} was written by a dry run`);
+
+  const plain = join(w.root, "plain");
+  await run("git", ["init", "-q", plain], { cwd: w.root, env: w.env });
+  const r = await run(process.execPath, [join(REPO_ROOT, "src", "bmad-lanes.ts"), "install", "--json"], { cwd: plain, env: w.env });
+  assert.equal(r.code, 1);
+  assert.match(r.stdout, /BMAD 7 is not set up/);
+});
+
+test("install: notes when CLAUDE.md would hide AGENTS.md from Claude Code", TIMEOUT, async (t) => {
+  const { o } = await fresh(t);
+  await o.write("CLAUDE.md", "# Project\n");
+  const r = await bmadLanes(o, "install");
+  assert.ok(r.json.notes?.some((n) => n.includes("@AGENTS.md")), JSON.stringify(r.json.notes));
+});
+
+async function withGitHub(t: TestContext): Promise<{ w: World; o: Checkout; fake: FakeGitHub }> {
+  const { w, o } = await fresh(t);
+  const fake = new FakeGitHub("acme", "shop");
+  await fake.start();
+  t.after(() => fake.stop());
+  Object.assign(w.env, fake.env());
+  return { w, o, fake };
+}
+
+test("protect: refuses until the gate's workflow is on origin/main, and sends nothing before", TIMEOUT, async (t) => {
+  const { o, fake } = await withGitHub(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  const early = await bmadLanes(o, "protect");
+  assert.equal(early.code, 1);
+  assert.match(early.json.message ?? "", /not on origin\/main yet/);
+  assert.deepEqual(fake.seen, []);
+});
+
+test("protect: requires pull requests and the gate on an up-to-date branch, with no bypass; a second run updates the same ruleset", TIMEOUT, async (t) => {
+  const { o, fake } = await withGitHub(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  await o.commitAll("Install bmad-lanes");
+  await o.git("push", "-q", "origin", "main");
+
+  const first = await bmadLanes(o, "protect", "--require-check", "tests");
+  assert.equal(first.code, 0, JSON.stringify(first.json));
+  assert.deepEqual(first.json.checks, ["ticket gate", "tests"]);
+  assert.equal(fake.rulesets.length, 1);
+  const body = fake.rulesets[0]!.body as {
+    enforcement: string;
+    bypass_actors: unknown[];
+    conditions: { ref_name: { include: string[] } };
+    rules: Array<{ type: string; parameters?: Record<string, unknown> }>;
+  };
+  assert.equal(body.enforcement, "active");
+  assert.deepEqual(body.bypass_actors, [], "nobody bypasses it, admins included");
+  assert.deepEqual(body.conditions.ref_name.include, ["refs/heads/main"]);
+  const rule = (type: string) => body.rules.find((r) => r.type === type);
+  assert.equal(rule("pull_request")?.parameters?.["required_approving_review_count"], 0);
+  assert.equal(rule("required_status_checks")?.parameters?.["strict_required_status_checks_policy"], true);
+  assert.deepEqual(rule("required_status_checks")?.parameters?.["required_status_checks"], [{ context: "ticket gate" }, { context: "tests" }]);
+  assert.ok(rule("deletion"));
+
+  const second = await bmadLanes(o, "protect");
+  assert.equal(second.code, 0);
+  assert.equal(fake.rulesets.length, 1, "no second ruleset");
+  assert.ok(fake.seen.some((s) => s.method === "PUT"), "the existing ruleset was updated");
+});
+
+test("protect: when GitHub refuses, the message says what GitHub said", TIMEOUT, async (t) => {
+  const { o, fake } = await withGitHub(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  await o.commitAll("Install bmad-lanes");
+  await o.git("push", "-q", "origin", "main");
+  fake.failNext.set("POST /repos/acme/shop/rulesets", 403);
+  const r = await bmadLanes(o, "protect");
+  assert.equal(r.code, 1);
+  assert.match(r.json.message ?? "", /403/);
+  assert.equal(fake.rulesets.length, 0);
+});
+
+test("protect requires the check the shipped workflow's job reports", async () => {
+  const shipped = parse(await readFile(join(REPO_ROOT, "assets", "github", "workflows", "lanes-gate.yml"), "utf8")) as {
+    jobs: Record<string, { name?: string }>;
+  };
+  assert.deepEqual(Object.values(shipped.jobs).map((j) => j.name), [GATE_CHECK]);
+});

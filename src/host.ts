@@ -4,13 +4,14 @@
  *
  * Built so far: opening the lane's pull request or marking it ready for review (`land`), and
  * listing the open pull requests, which decides whether a `landing` claim still lives (ADR 0003).
- * Not built: arming auto-merge (tier-1 agents never do, ADR 0001), and posting a status check and
- * protecting main, which arrive with the installer that uses them.
+ * Protecting main is a ruleset, set by `bmad-lanes protect`. Not built: arming auto-merge (tier-1
+ * agents never do, ADR 0001), and posting a status check, which nothing needs yet: the gate's own
+ * job reports one.
  */
 
 import type { HostOperation } from "./contract.ts";
 import { Failed } from "./errors.ts";
-import { connect, findOpenPull, markReady, openPull, openPullBranches } from "./github.ts";
+import { connect, findOpenPull, markReady, openPull, openPullBranches, putMainRuleset, type MainRules } from "./github.ts";
 import type { Lane } from "./lane.ts";
 
 export interface Landing {
@@ -29,9 +30,18 @@ export interface HostAdapter {
    * no token, no network. Undefined keeps every `landing` claim live, which is the safe reading.
    */
   openBranches(lane: Lane): Promise<ReadonlySet<string> | undefined>;
+  /** Protects main with the rules ADR 0001 sets. Throws if the host refuses. */
+  protectMain(lane: Lane, rules: MainRules): Promise<HostOperation[]>;
 }
 
-const none: HostAdapter = { name: "none", land: async () => [], openBranches: async () => undefined };
+const none: HostAdapter = {
+  name: "none",
+  land: async () => [],
+  openBranches: async () => undefined,
+  protectMain: async () => {
+    throw new Failed("error", "LANES_HOST=none has no host to protect main on");
+  },
+};
 
 const github: HostAdapter = {
   name: "github",
@@ -47,6 +57,10 @@ const github: HostAdapter = {
       return [{ name: "mark-ready", ok: true, detail: open.url }];
     }
     return [{ name: "mark-ready", ok: true, detail: `${open.url} was already ready for review` }];
+  },
+  async protectMain(lane, rules) {
+    const saved = await putMainRuleset(await connect(lane), rules);
+    return [{ name: saved.created ? "create-ruleset" : "update-ruleset", ok: true, detail: saved.url }];
   },
   async openBranches(lane) {
     try {

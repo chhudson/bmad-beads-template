@@ -19,6 +19,12 @@ export interface FakePull {
   base: { ref: string };
 }
 
+export interface FakeRuleset {
+  id: number;
+  name: string;
+  body: Record<string, unknown>;
+}
+
 export interface Seen {
   method: string;
   path: string;
@@ -30,6 +36,7 @@ export class FakeGitHub {
   readonly owner: string;
   readonly repo: string;
   readonly pulls: FakePull[] = [];
+  readonly rulesets: FakeRuleset[] = [];
   readonly seen: Seen[] = [];
   /** Answer the next request matching `method path-prefix` with this status instead. */
   readonly failNext = new Map<string, number>();
@@ -118,6 +125,20 @@ export class FakeGitHub {
       }
     }
     if (url.pathname === "/graphql" && method === "POST") return this.graphqlAnswer(body);
+    const rulesets = `/repos/${this.owner}/${this.repo}/rulesets`;
+    if (url.pathname === rulesets && method === "GET") return [200, this.rulesets.map((r) => ({ id: r.id, name: r.name }))];
+    if (url.pathname === rulesets && method === "POST") {
+      const b = body as Record<string, unknown>;
+      if (typeof b["name"] !== "string" || b["enforcement"] === undefined) return [422, { message: "Validation Failed" }];
+      const r: FakeRuleset = { id: 100 + this.rulesets.length, name: b["name"], body: b };
+      this.rulesets.push(r);
+      return [201, { id: r.id, name: r.name, _links: { html: { href: `https://github.example/${this.owner}/${this.repo}/rules/${r.id}` } } }];
+    }
+    const one = url.pathname.startsWith(`${rulesets}/`) ? this.rulesets.find((r) => `${rulesets}/${r.id}` === url.pathname) : undefined;
+    if (one && method === "PUT") {
+      one.body = body as Record<string, unknown>;
+      return [200, { id: one.id, name: one.name, _links: { html: { href: `https://github.example/${this.owner}/${this.repo}/rules/${one.id}` } } }];
+    }
     const pulls = `/repos/${this.owner}/${this.repo}/pulls`;
     if (url.pathname === pulls && method === "GET") {
       const head = url.searchParams.get("head");

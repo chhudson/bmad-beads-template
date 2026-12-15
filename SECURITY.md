@@ -13,9 +13,19 @@ and the workflows they ship. Problems in BMAD Method itself belong to
 v0.x (BMAD 6 and beads) is maintained on the `v0` branch. Its `SECURITY.md` lists what the
 template runs without asking.
 
+## What bmad-lanes writes and runs in a project
+
+`npx bmad-lanes install` and `update` write three things and nothing else: the ticket-gate
+workflow (`.github/workflows/lanes-gate.yml`), the `lanes` command (`.lanes/lanes`), and one
+marked section of `AGENTS.md`, recording what they wrote in `.lanes/installed.json`. They never
+commit, push or overwrite a file edited by hand without `--force`. `.lanes/lanes` runs
+`npx --package=bmad-lanes@<version>` with the exact version that installed it, so the code it
+fetches changes only when `update` changes that line. `bmad-lanes protect` creates or updates one
+ruleset on GitHub, named `bmad-lanes: main`, and changes no other setting.
+
 ## The GitHub token
 
-`lanes land` calls GitHub's API, and sends a token only where it belongs:
+`lanes land`, `lanes ready` and `status` (for the pull request list), and `bmad-lanes protect` call GitHub's API, and send a token only where it belongs:
 
 - To github.com: `GH_TOKEN`, else `GITHUB_TOKEN`, as with `gh`.
 - To any other host (GitHub Enterprise Server): `GH_ENTERPRISE_TOKEN` or

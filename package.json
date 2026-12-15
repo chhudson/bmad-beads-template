@@ -5,10 +5,26 @@
   "description": "Coordination for people and coding agents building from one BMAD 7 plan in parallel lanes",
   "license": "MIT",
   "type": "module",
+  "bin": {
+    "bmad-lanes": "dist/bmad-lanes.js",
+    "lanes": "dist/cli.js"
+  },
+  "exports": {
+    "./contract": {
+      "types": "./dist/contract.d.ts",
+      "default": "./dist/contract.js"
+    }
+  },
+  "files": [
+    "dist",
+    "assets"
+  ],
   "engines": {
     "node": ">=22.18"
   },
   "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "prepack": "npm run build",
     "pretest": "node test/support/prepare.ts",
     "test": "node --test --test-reporter=spec \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit"

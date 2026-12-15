@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * `lanes <verb> [args]`: one JSON object on stdout, and an exit code from the contract's table
  * (src/contract.ts). Errors never escape as stack traces: each becomes a Failure or a Refusal.

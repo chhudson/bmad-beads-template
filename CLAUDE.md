@@ -8,16 +8,18 @@ what loads it: Claude Code reads `AGENTS.md` on its own only when there is no `C
 ## Project facts
 
 - Stack: TypeScript in strict mode, one npm package, Node 22.18 or later, which runs `.ts`
-  directly (ADR 0001). TypeScript 7 typechecks; nothing is compiled yet, and Node will not
-  strip types under `node_modules`, so the package needs a build step before it is published.
+  directly (ADR 0001). TypeScript 7 typechecks. Node will not strip types under `node_modules`,
+  so the package ships compiled: `npm run build` writes `dist/` (`tsconfig.build.json`), and
+  `npm pack` builds first. Two binaries: `lanes` (the contract) and `bmad-lanes` (the installer).
 - Run / test: `npm test` (the acceptance suite, see `test/README.md`; the first run installs
   BMAD 7.2.1 into `node_modules/.cache` and needs the network), `npm run typecheck`. Run the
   command by hand with `node src/cli.ts <verb>` inside a BMAD 7 project's git checkout.
 - Layout: `src/cli.ts` (arguments, JSON, exit codes), `src/verbs.ts` (the verbs), `src/claims.ts`
   (claim refs on the remote), `src/bmad.ts` (`tickets.py` and snapshots of a commit),
   `src/lane.ts` (lane id, port, branch name), `src/host.ts` (host adapters: `github`, the default,
-  and `none`), `src/github.ts` (GitHub's REST and GraphQL APIs over fetch). `assets/` holds the
-  files the installer writes into projects, such as the ticket-gate workflow.
+  and `none`), `src/github.ts` (GitHub's REST and GraphQL APIs over fetch), `src/bmad-lanes.ts`
+  with `src/install.ts` and `src/protect.ts` (the installer). `assets/` holds what the installer
+  writes into projects: the ticket-gate workflow, `.lanes/lanes` and the AGENTS.md section.
 - Contract: `src/contract.ts` is the specification of `lanes <verb>`. Change it only together
   with the suite.
 - Conventions: `docs/references/README.md` is the manifest of vendored standards and library

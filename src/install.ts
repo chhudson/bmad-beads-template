@@ -1,0 +1,197 @@
+/**
+ * `bmad-lanes install` and `update`: write the files a project needs and own them (ADR 0001,
+ * "Distribution").
+ *
+ * Owned: the ticket-gate workflow, the `.lanes/lanes` command, and one marked section of
+ * AGENTS.md. `.lanes/installed.json` records the version and a hash of what was written to each.
+ * A later run rewrites an owned file only while it still matches that hash. One edited by hand,
+ * or one at an owned path that bmad-lanes did not write, is refused unless `force` is set. If
+ * anything is refused, nothing is written: a run changes everything it planned or nothing.
+ */
+
+import { createHash } from "node:crypto";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { Failed } from "./errors.ts";
+import { Git } from "./git.ts";
+import { ASSETS, VERSION } from "./package-info.ts";
+
+export const MANIFEST = ".lanes/installed.json";
+export const WORKFLOW = ".github/workflows/lanes-gate.yml";
+export const COMMAND = ".lanes/lanes";
+export const AGENTS = "AGENTS.md";
+const TICKETS_PY = "_bmad/method/scripts/tickets.py";
+const BEGIN = "<!-- bmad-lanes:begin (written by bmad-lanes; `bmad-lanes update` rewrites this section) -->";
+const END = "<!-- bmad-lanes:end -->";
+
+export type Action = "create" | "update" | "unchanged" | "refused";
+
+export interface Change {
+  path: string;
+  action: Action;
+  detail: string;
+}
+
+export interface InstallResult {
+  ok: boolean;
+  version: string;
+  root: string;
+  dryRun: boolean;
+  changes: Change[];
+  notes: string[];
+}
+
+/** Some owned files were refused, so nothing was written. `result` says which, and why. */
+export class InstallRefused extends Error {
+  readonly result: InstallResult;
+
+  constructor(result: InstallResult) {
+    const n = result.changes.filter((c) => c.action === "refused").length;
+    super(`${n} file(s) refused; nothing was written`);
+    this.result = result;
+  }
+}
+
+interface Manifest {
+  bmadLanes: 1;
+  version: string;
+  /** Path to the sha256 of what bmad-lanes last wrote there: a whole file, or AGENTS.md's section. */
+  owned: Record<string, string>;
+}
+
+interface Item {
+  path: string;
+  kind: "file" | "section";
+  /** What bmad-lanes writes: the file, or the section with its markers. */
+  want: string;
+  mode?: number;
+}
+
+const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
+
+async function asset(name: string, version: string): Promise<string> {
+  return (await readFile(join(ASSETS, name), "utf8")).replaceAll("__LANES_VERSION__", version);
+}
+
+async function items(version: string): Promise<Item[]> {
+  return [
+    { path: WORKFLOW, kind: "file", want: await asset("github/workflows/lanes-gate.yml", version) },
+    { path: COMMAND, kind: "file", want: await asset("lanes.sh", version), mode: 0o755 },
+    { path: AGENTS, kind: "section", want: `${BEGIN}\n${(await asset("agents-section.md", version)).trimEnd()}\n${END}\n` },
+  ];
+}
+
+/** AGENTS.md's bmad-lanes section, with its markers, or undefined when it has none. */
+function section(text: string, path: string): { start: number; end: number; body: string } | undefined {
+  const begins = text.split(BEGIN).length - 1;
+  const ends = text.split(END).length - 1;
+  if (begins === 0 && ends === 0) return undefined;
+  if (begins !== 1 || ends !== 1) throw new Failed("error", `${path} has ${begins} begin and ${ends} end markers of the bmad-lanes section; it needs one of each`);
+  const start = text.indexOf(BEGIN);
+  const endAt = text.indexOf(END);
+  if (endAt < start) throw new Failed("error", `${path}: the bmad-lanes section's end marker comes before its begin marker`);
+  let end = endAt + END.length;
+  if (text[end] === "\n") end += 1;
+  return { start, end, body: text.slice(start, end) };
+}
+
+async function readManifest(root: string): Promise<Manifest | undefined> {
+  const path = join(root, MANIFEST);
+  if (!existsSync(path)) return undefined;
+  try {
+    const m = JSON.parse(await readFile(path, "utf8")) as Manifest;
+    if (m.bmadLanes !== 1 || typeof m.owned !== "object" || m.owned === null) throw new Error("unknown format");
+    return m;
+  } catch (e) {
+    throw new Failed("error", `${MANIFEST} cannot be read (${(e as Error).message}); remove it and run install with --force`);
+  }
+}
+
+export interface InstallOptions {
+  /** `update` requires an earlier install; `install` does not. */
+  mode: "install" | "update";
+  force: boolean;
+  dryRun: boolean;
+  /** For tests: write as this version instead of the package's own. */
+  version?: string;
+}
+
+export async function install(cwd: string, opts: InstallOptions): Promise<InstallResult> {
+  const top = await new Git(cwd).run(["rev-parse", "--show-toplevel"]);
+  const root = top.stdout.trim();
+  if (top.code !== 0 || !root) throw new Failed("error", `not inside a git repository: ${cwd}`);
+  if (!existsSync(join(root, TICKETS_PY))) {
+    throw new Failed("error", `BMAD 7 is not set up in ${root}: install it first (npx bmad-method install), then run bmad-lanes again`);
+  }
+  const manifest = await readManifest(root);
+  if (opts.mode === "update" && !manifest) throw new Failed("error", `bmad-lanes is not installed here (no ${MANIFEST}): run install`);
+  const version = opts.version ?? VERSION;
+
+  const changes: Change[] = [];
+  const writes: Array<{ path: string; text: string; mode?: number }> = [];
+  const owned: Record<string, string> = {};
+  for (const item of await items(version)) {
+    const abs = join(root, item.path);
+    const file = existsSync(abs) ? await readFile(abs, "utf8") : undefined;
+    const found = item.kind === "file" ? file : file === undefined ? undefined : section(file, item.path)?.body;
+    const recorded = manifest?.owned[item.path];
+    owned[item.path] = sha(item.want);
+
+    let action: Action;
+    let detail: string;
+    if (found === undefined) {
+      action = "create";
+      detail = item.kind === "section" && file !== undefined ? "adds the bmad-lanes section" : "new";
+    } else if (found === item.want) {
+      action = "unchanged";
+      detail = "current";
+    } else if (recorded !== undefined && sha(found) === recorded) {
+      action = "update";
+      detail = `to bmad-lanes ${version}`;
+    } else if (opts.force) {
+      action = "update";
+      detail = recorded === undefined ? "overwrites a file bmad-lanes did not write (--force)" : "overwrites edits made by hand (--force)";
+    } else {
+      action = "refused";
+      detail =
+        recorded === undefined
+          ? `exists and was not written by bmad-lanes; move it aside, or run again with --force to replace it`
+          : `was edited since bmad-lanes wrote it; make the change in bmad-lanes instead, or run again with --force to drop the edits`;
+    }
+    changes.push({ path: item.path, action, detail });
+
+    if (action === "create" || action === "update") {
+      let text = item.want;
+      if (item.kind === "section" && file !== undefined) {
+        const s = section(file, item.path);
+        text = s ? file.slice(0, s.start) + item.want + file.slice(s.end) : `${file.trimEnd()}\n\n${item.want}`;
+      }
+      writes.push({ path: item.path, text, ...(item.mode === undefined ? {} : { mode: item.mode }) });
+    } else if (action === "unchanged" && item.mode !== undefined) {
+      writes.push({ path: item.path, text: item.want, mode: item.mode }); // restores a lost executable bit
+    }
+  }
+
+  const notes: string[] = [];
+  const claude = join(root, "CLAUDE.md");
+  if (existsSync(claude) && !(await readFile(claude, "utf8")).includes("AGENTS.md")) {
+    notes.push("CLAUDE.md does not mention AGENTS.md, and Claude Code reads AGENTS.md only when there is no CLAUDE.md: add a line `@AGENTS.md` to CLAUDE.md");
+  }
+  const refused = changes.filter((c) => c.action === "refused");
+  const result: InstallResult = { ok: refused.length === 0, version, root, dryRun: opts.dryRun, changes, notes };
+  if (refused.length > 0) throw new InstallRefused(result);
+  if (!opts.dryRun) {
+    for (const w of writes) {
+      const abs = join(root, w.path);
+      await mkdir(dirname(abs), { recursive: true });
+      await writeFile(abs, w.text);
+      if (w.mode !== undefined) await chmod(abs, w.mode);
+    }
+    const m: Manifest = { bmadLanes: 1, version, owned };
+    await mkdir(dirname(join(root, MANIFEST)), { recursive: true });
+    await writeFile(join(root, MANIFEST), `${JSON.stringify(m, null, 2)}\n`);
+    notes.push(`commit and push these files; once ${WORKFLOW} is on main, run \`npx bmad-lanes protect\` to make its check required`);
+  }
+  return result;
+}

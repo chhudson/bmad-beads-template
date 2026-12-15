@@ -231,6 +231,64 @@ export async function openPullBranches(gh: GitHub): Promise<Set<string>> {
   throw new Failed("error", "more than 5,000 open pull requests: lanes stopped reading them");
 }
 
+/** What a ruleset for main requires (ADR 0001, "Landing and review"). */
+export interface MainRules {
+  /** Required check contexts: the gate's job name, and any the project adds, such as its tests. */
+  checks: string[];
+}
+
+export const RULESET_NAME = "bmad-lanes: main";
+
+/**
+ * The ruleset protecting main: pull requests required with no approvals (tier 1's honour system;
+ * an author cannot approve their own), the checks passing on a branch that is up to date with
+ * main (strict), main not deletable, and nobody, admins included, able to bypass it.
+ */
+export function mainRuleset(rules: MainRules): Record<string, unknown> {
+  return {
+    name: RULESET_NAME,
+    target: "branch",
+    enforcement: "active",
+    bypass_actors: [],
+    conditions: { ref_name: { include: ["refs/heads/main"], exclude: [] } },
+    rules: [
+      { type: "deletion" },
+      {
+        type: "pull_request",
+        parameters: {
+          required_approving_review_count: 0,
+          dismiss_stale_reviews_on_push: false,
+          require_code_owner_review: false,
+          require_last_push_approval: false,
+          required_review_thread_resolution: false,
+        },
+      },
+      {
+        type: "required_status_checks",
+        parameters: {
+          strict_required_status_checks_policy: true,
+          required_status_checks: rules.checks.map((context) => ({ context })),
+        },
+      },
+    ],
+  };
+}
+
+/** Creates the main ruleset, or updates the one bmad-lanes made before. Returns its web address. */
+export async function putMainRuleset(gh: GitHub, rules: MainRules): Promise<{ created: boolean; url: string }> {
+  const base = `${gh.api}/repos/${gh.owner}/${gh.repo}/rulesets`;
+  const list = await call(gh, "GET", `${base}?includes_parents=false&per_page=100`);
+  if (!Array.isArray(list)) throw new Failed("error", "GitHub's ruleset list was not a list");
+  const mine = list.find((r) => (r as { name?: unknown } | null)?.name === RULESET_NAME) as { id?: unknown } | undefined;
+  const body = mainRuleset(rules);
+  const saved = (typeof mine?.id === "number"
+    ? await call(gh, "PUT", `${base}/${mine.id}`, body)
+    : await call(gh, "POST", base, body)) as { id?: unknown; _links?: { html?: { href?: unknown } | null } } | null;
+  const href = saved?._links?.html?.href;
+  const url = typeof href === "string" ? href : `${base}/${String(saved?.id ?? "?")}`;
+  return { created: typeof mine?.id !== "number", url };
+}
+
 export async function openPull(
   gh: GitHub,
   args: { branch: string; base: string; title: string; body: string; draft: boolean },

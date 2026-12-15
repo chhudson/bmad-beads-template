@@ -1,0 +1,34 @@
+## Lanes
+
+This project builds from one BMAD 7 plan in parallel lanes: each lane is a git worktree working
+one ticket at a time. `.lanes/lanes` coordinates them. Every call prints one JSON object; exit 0
+means done, 3 means refused (read `reason`), 4 means the shared remote could not be reached.
+
+### Working a ticket
+
+1. `.lanes/lanes ready` lists the tickets ready to start on origin/main that no lane holds.
+   Never read readiness with `tickets.py next` in your own worktree: it counts work that has not
+   landed yet.
+2. `.lanes/lanes claim <ticket>` claims one, such as `1.2`, and switches the worktree to the
+   ticket's branch, `<epic>/<id>-<slug>`. Build only a ticket you hold. If the claim is refused,
+   pick another ticket: `held` means another lane has it, `not-ready` means its prerequisites
+   have not landed, and `needs-human` means a person must do part of it.
+3. Build it with `bmad-build-auto` on `ticket <ticket>`, or `bmad-build` with a person.
+4. Renew the claim with `.lanes/lanes heartbeat` at least every 10 minutes while you work. An
+   agent's claim lapses after 30 minutes without one, and another lane may then take the ticket.
+5. Once the story is `built` and committed, `.lanes/lanes land` pushes the branch and puts its
+   pull request up for review.
+6. To give a ticket up, `.lanes/lanes release`.
+
+`.lanes/lanes status` shows every claim, and `.lanes/lanes events` the history of all of them.
+
+### Rules
+
+- Agents open pull requests but never approve, merge or arm auto-merge one. The owner merges.
+- A ticket with `hitl` set needs a person; only a claim made with `--human` can take it.
+- `plan_checkpoint`: a person approves the plan before the build. `done_checkpoint`: after the
+  ticket, stop until a person says to continue. `lanes ready` shows both on every ticket.
+- Never push to `refs/claims/` yourself, and never share one worktree between two lanes.
+- The `ticket gate` check fails a pull request whose prerequisites have not landed, whose story
+  is not built, whose lane no longer holds the claim, or whose branch is behind main. Merge main
+  into the branch, and land again, to fix the last.
