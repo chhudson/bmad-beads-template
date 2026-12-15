@@ -222,7 +222,7 @@ Taskfile.yml                   task status | ready | import | sync | doctor | te
 docs/BLUEPRINT.md              the design: ownership, data flow, failure modes, team modes
 docs/references/               vendored standards + library docs; README.md is the manifest (anti-AI-slop shipped)
 .github/workflows/bmad-beads-bridge.yml      CI for the BRIDGE only — add your project's own workflow
-.github/workflows/upstream-canary.yml        weekly canary against @latest BMAD + bd (opt-in outside the template: UPSTREAM_CANARY=on)
+.github/workflows/upstream-canary.yml        weekly canary on the BMAD + bd bootstrap installs, plus BMAD @latest allowed to fail (opt-in outside the template: UPSTREAM_CANARY=on)
 .github/dependabot.yml                       weekly PRs bumping the SHA-pinned actions
 ```
 
@@ -336,7 +336,8 @@ cycles, two of them on a real project with a cold agent in round two, ran in Aug
 (`BMAD_VERSION=6.12.4 BD_VERSION=1.3.1 bash scripts/bootstrap.sh`), and `doctor` warns when the
 installed pair differs from the validated one. BMAD 7 (Nov 2026) retires `epics.md` and
 `sprint-status.yaml`, so bootstrap refuses it until the bridge supports it (#77). The canary
-re-runs weekly in CI against `@latest` and opens an issue when it fails. The bridge reads only the public shapes of
+re-runs weekly in CI on the pair bootstrap installs and opens an issue when it fails; a second
+job tries BMAD `@latest` and is allowed to fail until the bridge supports BMAD 7 (#79). The bridge reads only the public shapes of
 `epics.md`, `sprint-status.yaml`, and `bd --json`; when either tool changes those, the canary,
 `scripts/test_bmad_beads.py` and `bmad_beads.py doctor` are where it shows first.
 

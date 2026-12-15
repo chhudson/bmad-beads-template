@@ -20,6 +20,11 @@ the steps below for every release it crosses. See the README section "Updating f
 
 ## Unreleased
 
+- Nothing to do unless you turned the weekly canary on (`UPSTREAM_CANARY=on`). Its weekly run now
+  tests the pair `bootstrap.sh` installs, BMAD 6 and bd `@latest`, and only that job files an
+  issue. BMAD `@latest` runs in a second job that is allowed to fail and files nothing. On
+  `@latest` alone, the run stopped every week at bootstrap's BMAD 7 refusal, before `canary.py`,
+  so a new bd went untested (#77).
 - Nothing to do. BMAD 7.0.0 (2026-11-30) replaced its installer and retired the `epics.md` and
   `sprint-status.yaml` the bridge reads (#77). Since then `bootstrap.sh`, in a fresh clone or a new
   project, stopped with `--user-name is gone`. It now installs the newest BMAD 6 and refuses 7, and
