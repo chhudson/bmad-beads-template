@@ -29,6 +29,9 @@
  * `done_checkpoint` pass through on each ticket; as in BMAD, the lane's orchestrator honours them,
  * and the owner's merge is the human gate every ticket passes.
  *
+ * Claims coordinate cooperating lanes; they authenticate nobody. Anyone who can push can write a
+ * claim ref (SECURITY.md, "What claims and the ticket gate guarantee").
+ *
  * Environment: `LANES_HOST` names the host adapter for the six host operations (ADR 0001).
  * `none` skips them, which the hermetic suite uses; claims, readiness, status and events never
  * need a host.

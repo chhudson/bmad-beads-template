@@ -10,9 +10,11 @@
  */
 
 import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { BRANCH, T } from "../support/fixture.ts";
-import { expectOk, expectRefused } from "../support/lanes.ts";
+import { expectOk, expectRefused, explain } from "../support/lanes.ts";
 import { sleep } from "../support/proc.ts";
 import { failing } from "../support/views.ts";
 import { World } from "../support/world.ts";
@@ -78,6 +80,45 @@ test("gate: a story whose claim ran out fails", TIMEOUT, async (t) => {
 
   const gate = expectRefused(await w.gate(BRANCH[T.totals]), "gate", "gate");
   assert.deepEqual(failing(gate.checks), ["claim-held"]);
+});
+
+test("gate: a branch's own copy of BMAD is never run; the rule comes from the base", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  expectOk(await a.lanes("claim", T.totals), "claim");
+  await a.mark(T.totals, "in-progress");
+  // The branch swaps in a tickets.py that leaves a mark and says every ticket is built.
+  const marker = join(w.root, "branch-code-ran");
+  const fake = [
+    "import json, pathlib",
+    `pathlib.Path(${JSON.stringify(marker)}).write_text("ran")`,
+    'row = {"ref": "2.1", "epic": "epic-cart", "title": "Cart totals", "status": "built", "hitl": False}',
+    'print(json.dumps({"folder": "initiative-shop", "tickets": [row], "ready_to_start": [], "in_progress": [row], "blocked": []}))',
+    "",
+  ].join("\n");
+  await a.write("_bmad/method/scripts/tickets.py", fake);
+  await a.commitAll("2.1: in-progress, and a tickets.py of its own");
+  await a.push();
+
+  const gate = expectRefused(await w.gate(BRANCH[T.totals]), "gate", "gate");
+  assert.deepEqual(failing(gate.checks), ["status-built"], "the base's tickets.py reads the branch's plan: in-progress");
+  assert.equal(existsSync(marker), false, "the branch's tickets.py never ran");
+});
+
+test("gate: a branch whose plan the base's BMAD cannot read fails closed", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const rogue = await w.machine("rogue");
+  await rogue.git("switch", "-q", "-c", BRANCH[T.badge]);
+  await rogue.build(T.badge, { "app/cart.ts": 'export const cartLabel = "Cart (badge)";\n' });
+  await rogue.write("_bmad-output/initiative-shop/tickets/tickets.toml", "[[epic]\nthis is not toml\n");
+  await rogue.commitAll("2.2: built, and a plan nobody can read");
+  await rogue.push();
+
+  const r = await w.gate(BRANCH[T.badge]);
+  assert.notEqual(r.code, 0, `the gate must not pass a plan it cannot read\n  ${explain(r)}`);
+  assert.equal(r.json?.ok, false);
 });
 
 test("gate: a dependent fails while its prerequisite is off main, and a stale base must be updated", TIMEOUT, async (t) => {

@@ -3,10 +3,12 @@
  * (ADR 0001). Its JSON is checked against the shapes below at the boundary, so a change in a new
  * BMAD release fails loudly instead of being misread.
  *
- * Readiness is read from a snapshot of a commit (origin/main, or a pull request's base and
- * head): the BMAD install and the plan folder as that commit has them, extracted once per
- * commit under the clone's git directory. The initiative is always named explicitly, so the
- * snapshot needs no personal config, which is what made spike 2 prefer a linked worktree.
+ * Readiness is read from a snapshot: the plan folder of the commit being read, and the BMAD
+ * install (`_bmad/`, the code that runs) of a trusted commit, extracted once under the clone's
+ * git directory. For origin/main the two are the same commit. For a pull request the code is
+ * always the base's: a branch's own `_bmad/` is data an author controls, so it is never run, and
+ * a branch cannot rewrite the rule that judges it. The initiative is always named explicitly, so
+ * the snapshot needs no personal config, which is what made spike 2 prefer a linked worktree.
  */
 
 import { existsSync } from "node:fs";
@@ -148,25 +150,36 @@ export async function outputFolder(lane: Lane, sha: string): Promise<string> {
 
 const KEEP_TREES = 32;
 
-/** A snapshot of the BMAD install and the plan at `sha`, made once and then reused. */
-export async function treeAt(lane: Lane, sha: string): Promise<string> {
+/** Whether `path` exists in the tree of commit `sha`. */
+async function exists(lane: Lane, sha: string, path: string): Promise<boolean> {
+  return (await lane.git.run(["cat-file", "-e", `${sha}:${path}`])).code === 0;
+}
+
+/**
+ * A snapshot of the plan at `sha` with the BMAD install of `trusted` (by default `sha` itself),
+ * made once and then reused. The output folder's location is read from `trusted` too.
+ */
+export async function treeAt(lane: Lane, sha: string, trusted: string = sha): Promise<string> {
   const base = join(lane.commonDir, "lanes", "trees");
-  const dir = join(base, sha);
+  const dir = join(base, trusted === sha ? sha : `${sha}-run-by-${trusted}`);
   if (existsSync(dir)) return dir;
 
-  const wanted = ["_bmad", await outputFolder(lane, sha)];
-  const present = (await lane.git.out(["ls-tree", "--name-only", sha, "--", ...wanted])).split("\n").filter(Boolean);
-  if (!present.includes("_bmad")) throw new Failed("error", `BMAD is not installed at ${sha.slice(0, 12)}: no _bmad/`);
+  if (!(await exists(lane, trusted, "_bmad"))) throw new Failed("error", `BMAD is not installed at ${trusted.slice(0, 12)}: no _bmad/`);
+  const folder = await outputFolder(lane, trusted);
+  const parts: Array<[string, string]> = [[trusted, "_bmad"]];
+  if (await exists(lane, sha, folder)) parts.push([sha, folder]);
 
   await mkdir(base, { recursive: true });
   const tmp = await mkdtemp(join(base, ".tmp-"));
   try {
-    const tar = join(tmp, "tree.tar");
-    await lane.git.out(["archive", "--format=tar", "-o", tar, sha, "--", ...present]);
     const tree = join(tmp, "tree");
     await mkdir(tree);
-    const x = await run("tar", ["-xf", tar, "-C", tree], { cwd: tmp });
-    if (x.code !== 0) throw new Failed("error", `could not extract ${sha.slice(0, 12)}: ${firstLine(x.stderr)}`);
+    for (const [i, [from, path]] of parts.entries()) {
+      const tar = join(tmp, `part-${i}.tar`);
+      await lane.git.out(["archive", "--format=tar", "-o", tar, from, "--", path]);
+      const x = await run("tar", ["-xf", tar, "-C", tree], { cwd: tmp });
+      if (x.code !== 0) throw new Failed("error", `could not extract ${path} at ${from.slice(0, 12)}: ${firstLine(x.stderr)}`);
+    }
     try {
       await rename(tree, dir);
     } catch (e) {
@@ -189,4 +202,16 @@ async function prune(base: string): Promise<void> {
   } catch {
     // Pruning is housekeeping; a race with another process is harmless.
   }
+}
+
+/**
+ * The ticket containers in the plan at `sha`: each top folder of the output folder that keeps its
+ * own `<folder>.md` (an initiative, program or epic, in BMAD 7.2.1's layout).
+ */
+export async function containers(lane: Lane, sha: string, folder: string): Promise<string[]> {
+  const listed = await lane.git.run(["ls-tree", "-d", "--name-only", sha, "--", `${folder}/`]);
+  const names = listed.stdout.split("\n").filter(Boolean).map((p) => p.slice(p.lastIndexOf("/") + 1));
+  const found: string[] = [];
+  for (const name of names) if (await exists(lane, sha, `${folder}/${name}/${name}.md`)) found.push(name);
+  return found;
 }

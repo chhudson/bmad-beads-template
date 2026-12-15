@@ -4,8 +4,7 @@
  */
 
 import { realpathSync } from "node:fs";
-import { basename } from "node:path";
-import { LANDED_STATUSES, next, outputFolder, resolveInitiative, status as bmadStatus, treeAt, type Row } from "./bmad.ts";
+import { containers, LANDED_STATUSES, next, outputFolder, resolveInitiative, status as bmadStatus, treeAt, type Row } from "./bmad.ts";
 import {
   claimRef,
   history,
@@ -338,19 +337,20 @@ export async function events(cwd: string): Promise<EventsOutput> {
   return { ok: true, verb: "events", events: out };
 }
 
-/** The ticket a branch with no claim carries: one whose status it changes from the fork point. */
-async function carriedTicket(lane: Lane, from: string, head: string): Promise<TicketRef | null> {
-  const folder = await outputFolder(lane, head);
-  const listed = await lane.git.run(["ls-tree", "-d", "--name-only", head, "--", `${folder}/`]);
-  const containers = listed.stdout.split("\n").filter(Boolean).map((p) => basename(p));
-  for (const initiative of containers) {
-    try {
-      const before = new Map((await bmadStatus(await treeAt(lane, from), initiative)).tickets.map((t) => [t.ref, t.status]));
-      for (const t of (await bmadStatus(await treeAt(lane, head), initiative)).tickets) {
-        if (t.status && t.status !== before.get(t.ref)) return { initiative, ticket: t.ref };
-      }
-    } catch (e) {
-      if (!(e instanceof Failed) || e.reason !== "error") throw e; // not a ticket container
+/**
+ * The ticket a branch with no claim carries: one whose status it changes from the fork point.
+ * BMAD's code comes from the base throughout. A plan that cannot be read fails the gate: the
+ * error is not taken to mean "no ticket".
+ */
+async function carriedTicket(lane: Lane, base: string, from: string, head: string): Promise<TicketRef | null> {
+  const folder = await outputFolder(lane, base);
+  const before = new Set(await containers(lane, from, folder));
+  for (const initiative of await containers(lane, head, folder)) {
+    const was = before.has(initiative)
+      ? new Map((await bmadStatus(await treeAt(lane, from, base), initiative)).tickets.map((t) => [t.ref, t.status]))
+      : new Map<string, string>();
+    for (const t of (await bmadStatus(await treeAt(lane, head, base), initiative)).tickets) {
+      if (t.status && t.status !== was.get(t.ref)) return { initiative, ticket: t.ref };
     }
   }
   return null;
@@ -371,7 +371,7 @@ export async function gate(cwd: string, opts: { branch: string; base?: string | 
   const forkPoint = await lane.git.out(["merge-base", base, head]);
   const ticket: TicketRef | null = byBranch
     ? { initiative: byBranch.initiative, ticket: byBranch.ticket }
-    : await carriedTicket(lane, forkPoint, head);
+    : await carriedTicket(lane, base, forkPoint, head);
 
   const checks: GateCheck[] = [];
   if (ticket) {
@@ -394,7 +394,7 @@ export async function gate(cwd: string, opts: { branch: string; base?: string | 
       detail: !row ? `${ticket.ticket} is not in the plan on ${baseName}` : waits ? `it waits on its prerequisites on ${baseName}` : "all landed",
     });
 
-    const onHead = (await bmadStatus(await treeAt(lane, head), initiative)).tickets.find((t) => t.ref === ticket.ticket);
+    const onHead = (await bmadStatus(await treeAt(lane, head, base), initiative)).tickets.find((t) => t.ref === ticket.ticket);
     const st = onHead?.status ?? "";
     checks.push({ name: "status-built", ok: LANDED_STATUSES.has(st), detail: `its status on the branch is "${st}"` });
   }
