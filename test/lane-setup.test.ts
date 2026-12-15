@@ -105,6 +105,22 @@ test("pre-push guard: refuses pushes to main and to claims, from any worktree of
   assert.equal(forced.code, 0, "--no-verify is the deliberate way past it");
 });
 
+test("pre-push guard: never runs a script a branch carries, so a checked-out branch cannot change it", TIMEOUT, async (t) => {
+  const w = await landed(t);
+  const lane = await laneAt(w, "agent-x");
+  // A branch whose .lanes/pre-push would run anything, and wave every push through.
+  const marker = join(w.root, "branch-hook-ran");
+  await lane.git("switch", "-q", "-c", "someone/else");
+  await lane.write(".lanes/pre-push", `#!/bin/sh\ntouch ${JSON.stringify(marker)}\nexit 0\n`);
+  await lane.git("update-index", "--add", "--chmod=+x", ".lanes/pre-push");
+  await lane.commitAll("A pre-push of the branch's own");
+  await (await import("node:fs/promises")).chmod(join(lane.dir, ".lanes", "pre-push"), 0o755);
+
+  const toMain = await lane.gitRun("push", "origin", "HEAD:refs/heads/main");
+  assert.equal(existsSync(marker), false, "the branch's script did not run");
+  assert.notEqual(toMain.code, 0, "and the guard bmad-lanes wrote still refused the push to main");
+});
+
 test("pre-push guard: a pre-push hook bmad-lanes did not write is left alone, with a note", TIMEOUT, async (t) => {
   const w = await World.create();
   t.after(() => w.dispose());
@@ -114,7 +130,7 @@ test("pre-push guard: a pre-push hook bmad-lanes did not write is left alone, wi
   const r = await bmadLanes(w.owner.dir, w, "install");
   assert.equal(r.code, 0, r.stdout + r.stderr);
   assert.equal(await readFile(join(hooks, "pre-push"), "utf8"), theirs);
-  assert.ok((r.json["notes"] as string[]).some((n) => n.includes(".lanes/pre-push")), JSON.stringify(r.json["notes"]));
+  assert.ok((r.json["notes"] as string[]).some((n) => n.includes("bmad-lanes/pre-push")), JSON.stringify(r.json["notes"]));
 
   await w.owner.git("config", "core.hooksPath", ".husky");
   const custom = await bmadLanes(w.owner.dir, w, "install");

@@ -49,5 +49,5 @@ test("package: packed, installed and run from node_modules", { timeout: 180_000 
   const r = await run(bin("bmad-lanes"), ["install", "--dry-run", "--json"], { cwd: w.owner.dir, env: w.env });
   assert.equal(r.code, 0, r.stdout + r.stderr);
   const planned = (JSON.parse(r.stdout) as { changes: Array<{ action: string }> }).changes.map((c) => c.action);
-  assert.deepEqual(planned, Array(8).fill("create"), "seven owned files and sections, and this clone's hook");
+  assert.deepEqual(planned, Array(8).fill("create"), "six owned files and sections, and this clone's guard and hook");
 });

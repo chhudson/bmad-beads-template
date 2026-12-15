@@ -8,7 +8,7 @@ import { existsSync, statSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
-import { AGENTS, COMMAND, GITATTRIBUTES, GITIGNORE, MANIFEST, PRE_PUSH, RULES, WORKFLOW } from "../src/install.ts";
+import { AGENTS, COMMAND, GITATTRIBUTES, GITIGNORE, GUARD, MANIFEST, RULES, WORKFLOW } from "../src/install.ts";
 import { VERSION } from "../src/package-info.ts";
 import { GATE_CHECK } from "../src/protect.ts";
 import { parse } from "yaml";
@@ -54,11 +54,11 @@ test("install: writes the workflow, the lanes command and an AGENTS.md section, 
   assert.deepEqual(actions(r), {
     [WORKFLOW]: "create",
     [COMMAND]: "create",
-    [PRE_PUSH]: "create",
     [AGENTS]: "create",
     [RULES]: "create",
     [GITATTRIBUTES]: "create",
     [GITIGNORE]: "create",
+    [`(this clone's git folder)/${GUARD}`]: "create",
     "(this clone's hooks)/pre-push": "create",
   });
 
@@ -76,17 +76,17 @@ test("install: writes the workflow, the lanes command and an AGENTS.md section, 
 
   const manifest = JSON.parse(await o.read(MANIFEST)) as { version: string; owned: Record<string, string> };
   assert.equal(manifest.version, VERSION);
-  assert.deepEqual(Object.keys(manifest.owned).sort(), [AGENTS, COMMAND, GITATTRIBUTES, GITIGNORE, PRE_PUSH, RULES, WORKFLOW].sort());
+  assert.deepEqual(Object.keys(manifest.owned).sort(), [AGENTS, COMMAND, GITATTRIBUTES, GITIGNORE, RULES, WORKFLOW].sort());
 });
 
 test("install: a second run changes nothing", TIMEOUT, async (t) => {
   const { o } = await fresh(t);
   assert.equal((await bmadLanes(o, "install")).code, 0);
-  const before = await Promise.all([WORKFLOW, COMMAND, PRE_PUSH, AGENTS, RULES, GITATTRIBUTES, GITIGNORE, MANIFEST].map((p) => o.read(p)));
+  const before = await Promise.all([WORKFLOW, COMMAND, AGENTS, RULES, GITATTRIBUTES, GITIGNORE, MANIFEST].map((p) => o.read(p)));
   const again = await bmadLanes(o, "install");
   assert.equal(again.code, 0);
   assert.deepEqual(new Set(Object.values(actions(again))), new Set(["unchanged"]));
-  assert.deepEqual(await Promise.all([WORKFLOW, COMMAND, PRE_PUSH, AGENTS, RULES, GITATTRIBUTES, GITIGNORE, MANIFEST].map((p) => o.read(p))), before);
+  assert.deepEqual(await Promise.all([WORKFLOW, COMMAND, AGENTS, RULES, GITATTRIBUTES, GITIGNORE, MANIFEST].map((p) => o.read(p))), before);
 });
 
 test("install: an owned file edited by hand is refused, and then nothing at all is written", TIMEOUT, async (t) => {
@@ -155,7 +155,7 @@ test("install: refuses without BMAD 7, and --dry-run writes nothing", TIMEOUT, a
   const dry = await bmadLanes(o, "install", "--dry-run");
   assert.equal(dry.code, 0);
   assert.deepEqual(new Set(Object.values(actions(dry))), new Set(["create"]));
-  for (const p of [WORKFLOW, COMMAND, PRE_PUSH, AGENTS, RULES, GITATTRIBUTES, GITIGNORE, MANIFEST]) assert.equal(existsSync(join(o.dir, p)), false, `${p} was written by a dry run`);
+  for (const p of [WORKFLOW, COMMAND, AGENTS, RULES, GITATTRIBUTES, GITIGNORE, MANIFEST]) assert.equal(existsSync(join(o.dir, p)), false, `${p} was written by a dry run`);
 
   const plain = join(w.root, "plain");
   await run("git", ["init", "-q", plain], { cwd: w.root, env: w.env });

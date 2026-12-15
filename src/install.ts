@@ -2,10 +2,10 @@
  * `bmad-lanes install` and `update`: write the files a project needs and own them (ADR 0001,
  * "Distribution").
  *
- * Owned: the ticket-gate workflow, the `.lanes/lanes` command and the `.lanes/pre-push` guard,
- * whole; and one marked section each of AGENTS.md, BMAD's team rules (`_bmad/custom/rules.toml`),
- * `.gitattributes` and `.gitignore`. Git does not version hooks, so each clone also gets a small
- * hook of its own that runs `.lanes/pre-push` (`ensureHook`); it is not in the manifest. `.lanes/installed.json` records the version and a hash of what was written to each.
+ * Owned: the ticket-gate workflow and the `.lanes/lanes` command, whole; and one marked section
+ * each of AGENTS.md, BMAD's team rules (`_bmad/custom/rules.toml`), `.gitattributes` and
+ * `.gitignore`. Outside the repository, each clone gets the pre-push guard in its git folder and a
+ * hook that runs it (`ensureHook`); neither is versioned, so neither is in the manifest. `.lanes/installed.json` records the version and a hash of what was written to each.
  * A later run rewrites an owned file only while it still matches that hash. One edited by hand,
  * or one at an owned path that bmad-lanes did not write, is refused unless `force` is set. If
  * anything is refused, nothing is written: a run changes everything it planned or nothing.
@@ -26,10 +26,11 @@ export const AGENTS = "AGENTS.md";
 export const RULES = "_bmad/custom/rules.toml";
 export const GITATTRIBUTES = ".gitattributes";
 export const GITIGNORE = ".gitignore";
-export const PRE_PUSH = ".lanes/pre-push";
+/** The pre-push guard, kept in the clone's git folder: no checkout can change it. */
+export const GUARD = "bmad-lanes/pre-push";
 /** Where `bmad-lanes lane <name>` puts lane worktrees; the .gitignore section hides them. */
 export const WORKTREES = ".lanes/worktrees";
-/** The first line after the shebang of the per-clone hook that runs PRE_PUSH; how it is recognised. */
+/** The first line after the shebang of the per-clone hook that runs GUARD; how it is recognised. */
 const SHIM_MARK = "# bmad-lanes pre-push shim";
 const TICKETS_PY = "_bmad/method/scripts/tickets.py";
 const NOTE = "written by bmad-lanes; `bmad-lanes update` rewrites this section";
@@ -99,7 +100,6 @@ async function items(version: string): Promise<Item[]> {
   return [
     { path: WORKFLOW, kind: "file", want: await asset("github/workflows/lanes-gate.yml", version) },
     { path: COMMAND, kind: "file", want: await asset("lanes.sh", version), mode: 0o755 },
-    { path: PRE_PUSH, kind: "file", want: await asset("pre-push", version), mode: 0o755 },
     { path: AGENTS, kind: "section", want: asSection(await asset("agents-section.md", version), HTML_MARKERS), markers: HTML_MARKERS },
     { path: RULES, kind: "section", want: asSection(await asset("bmad-rules.toml", version), HASH_MARKERS), markers: HASH_MARKERS },
     { path: GITATTRIBUTES, kind: "section", want: asSection(await asset("gitattributes", version), HASH_MARKERS), markers: HASH_MARKERS },
@@ -170,7 +170,7 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
   if (!existsSync(join(root, TICKETS_PY))) {
     throw new Failed("error", `BMAD 7 is not set up in ${root}: install it first (npx bmad-method install), then run bmad-lanes again`);
   }
-  for (const path of [WORKFLOW, COMMAND, PRE_PUSH, AGENTS, RULES, GITATTRIBUTES, GITIGNORE, MANIFEST]) await noSymlinks(root, path);
+  for (const path of [WORKFLOW, COMMAND, AGENTS, RULES, GITATTRIBUTES, GITIGNORE, MANIFEST]) await noSymlinks(root, path);
   const manifest = await readManifest(root);
   if (opts.mode === "update" && !manifest) throw new Failed("error", `bmad-lanes is not installed here (no ${MANIFEST}): run install`);
   const version = opts.version ?? VERSION;
@@ -240,8 +240,8 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
     await mkdir(dirname(join(root, MANIFEST)), { recursive: true });
     await writeFile(join(root, MANIFEST), `${JSON.stringify(m, null, 2)}\n`);
   }
-  const hook = await ensureHook(root, opts.dryRun);
-  changes.push(hook.change);
+  const hook = await ensureHook(root, opts.dryRun, version);
+  changes.push(...hook.changes);
   if (hook.note) notes.push(hook.note);
   if (!opts.dryRun) {
     notes.push(
@@ -251,44 +251,56 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
   return result;
 }
 
+const RUN_GUARD = `"$(git rev-parse --path-format=absolute --git-common-dir)/${GUARD}" "$@"`;
+
 const SHIM = `#!/bin/sh
-${SHIM_MARK}: runs the checkout's .lanes/pre-push, if it has one.
-# Written by bmad-lanes into this clone's hooks folder, which git does not version.
-guard="$(git rev-parse --show-toplevel)/${PRE_PUSH}"
+${SHIM_MARK}: runs the guard bmad-lanes keeps in this clone's git folder.
+# Written by bmad-lanes into this clone's hooks folder, which git does not version. It never runs
+# a file from the checkout, so no branch can change what runs here.
+guard="$(git rev-parse --path-format=absolute --git-common-dir)/${GUARD}"
 [ -x "$guard" ] || exit 0
 exec "$guard" "$@"
 `;
 
+async function put(path: string, text: string, dryRun: boolean): Promise<Action> {
+  const current = existsSync(path) ? await readFile(path, "utf8") : undefined;
+  const action: Action = current === text ? "unchanged" : current === undefined ? "create" : "update";
+  if (!dryRun) {
+    if (action !== "unchanged") {
+      await mkdir(dirname(path), { recursive: true });
+      await writeFile(path, text);
+    }
+    await chmod(path, 0o755);
+  }
+  return action;
+}
+
 /**
- * Puts the hook that runs `.lanes/pre-push` into this clone's hooks folder, shared by all of its
- * worktrees. A pre-push hook that bmad-lanes did not write, or hooks kept elsewhere with
- * `core.hooksPath` (husky, for one), are left alone, with a note saying what to add.
+ * Puts the pre-push guard into this clone's git folder, and a hook that runs it into the clone's
+ * hooks folder, which all of its worktrees share. Both live where no checkout can change them:
+ * a hook that ran a file from the working tree would run whatever the checked-out branch carried.
+ * A pre-push hook that bmad-lanes did not write, or hooks kept elsewhere with `core.hooksPath`
+ * (husky, for one), are left alone, with a note saying the one line to add.
  */
-export async function ensureHook(root: string, dryRun: boolean): Promise<{ change: Change; note?: string }> {
+export async function ensureHook(root: string, dryRun: boolean, version: string = VERSION): Promise<{ changes: Change[]; note?: string }> {
   const git = new Git(root);
+  const common = (await git.out(["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
+  const guardAction = await put(join(common, GUARD), await asset("pre-push", version), dryRun);
+  const changes: Change[] = [{ path: `(this clone's git folder)/${GUARD}`, action: guardAction, detail: "the guard: refuses pushes to main and to refs/claims/" }];
+
   const label = "(this clone's hooks)/pre-push";
-  const add = `call \`${PRE_PUSH} "$@"\` from it, passing its standard input through`;
+  const add = `add the line ${RUN_GUARD} to it, passing its standard input through`;
   const custom = (await git.run(["config", "--get", "core.hooksPath"])).stdout.trim();
   if (custom) {
-    return {
-      change: { path: label, action: "unchanged", detail: `hooks live in ${custom} (core.hooksPath); not touched` },
-      note: `this clone keeps its hooks in ${custom}: to get the bmad-lanes guard, add a pre-push hook there, or ${add}`,
-    };
+    changes.push({ path: label, action: "unchanged", detail: `hooks live in ${custom} (core.hooksPath); not touched` });
+    return { changes, note: `this clone keeps its hooks in ${custom}: to get the bmad-lanes guard, ${add.replace("to it", "to the pre-push hook there")}` };
   }
-  const common = (await git.out(["rev-parse", "--path-format=absolute", "--git-common-dir"])).trim();
   const path = join(common, "hooks", "pre-push");
   const current = existsSync(path) ? await readFile(path, "utf8") : undefined;
   if (current !== undefined && !current.includes(SHIM_MARK)) {
-    return {
-      change: { path: label, action: "unchanged", detail: "a pre-push hook bmad-lanes did not write is there; not touched" },
-      note: `this clone already has a pre-push hook: to add the bmad-lanes guard, ${add}`,
-    };
+    changes.push({ path: label, action: "unchanged", detail: "a pre-push hook bmad-lanes did not write is there; not touched" });
+    return { changes, note: `this clone already has a pre-push hook: to get the bmad-lanes guard, ${add}` };
   }
-  const action: Action = current === SHIM ? "unchanged" : current === undefined ? "create" : "update";
-  if (!dryRun && action !== "unchanged") {
-    await mkdir(dirname(path), { recursive: true });
-    await writeFile(path, SHIM);
-  }
-  if (!dryRun) await chmod(path, 0o755);
-  return { change: { path: label, action, detail: "runs .lanes/pre-push before every push from this clone" } };
+  changes.push({ path: label, action: await put(path, SHIM, dryRun), detail: "runs the guard before every push from this clone" });
+  return { changes };
 }

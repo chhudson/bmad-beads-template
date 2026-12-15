@@ -1,5 +1,6 @@
 #!/bin/sh
-# The bmad-lanes pre-push guard. Written by `npx bmad-lanes install`; `update` rewrites it.
+# The bmad-lanes pre-push guard, kept in this clone's git folder, where no checkout can change
+# it. `npx bmad-lanes install`, `update` and `lane` write it; the clone's pre-push hook runs it.
 #
 # Work lands on main through pull requests (ADR 0001), and only lanes writes claims, so this
 # refuses a push to main or to refs/claims/. It guards against mistakes; it is not a lock. The

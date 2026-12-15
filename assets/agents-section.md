@@ -38,8 +38,8 @@ unattended loop takes its tickets from `.lanes/lanes ready`.
 - `plan_checkpoint`: a person approves the plan before the build. `done_checkpoint`: after the
   ticket, stop until a person says to continue. `lanes ready` shows both on every ticket.
 - Never push to `refs/claims/` yourself, and never share one worktree between two lanes. The
-  pre-push guard (`.lanes/pre-push`) refuses pushes to main and to `refs/claims/`; never get
-  past it with `--no-verify`.
+  pre-push guard bmad-lanes puts in each clone refuses pushes to main and to `refs/claims/`;
+  never get past it with `--no-verify`.
 - The `ticket gate` check fails a pull request whose prerequisites have not landed, whose story
   is not built, whose lane no longer holds the claim, or whose branch is behind main. Merge main
   into the branch, and land again, to fix the last.

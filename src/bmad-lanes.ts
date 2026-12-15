@@ -108,7 +108,7 @@ async function main(argv: string[]): Promise<number> {
       say(r, () => {
         console.log(`lane ${r.lane} at ${r.path}, detached at origin/main ${r.main.slice(0, 12)}`);
         console.log(`  initiative: ${r.initiative ?? "(none; see the note)"}`);
-        console.log(`  ${r.hook.action}  ${r.hook.path}  ${r.hook.detail}`);
+        for (const h of r.hook) console.log(`  ${h.action}  ${h.path}  ${h.detail}`);
         for (const n of r.notes) console.log(`note: ${n}`);
         console.log(`next: cd ${r.path} && .lanes/lanes ready`);
       });

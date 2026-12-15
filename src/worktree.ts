@@ -25,7 +25,7 @@ export interface LaneSetup {
   lane: string;
   main: string;
   initiative: string | null;
-  hook: Change;
+  hook: Change[];
   notes: string[];
 }
 
@@ -68,5 +68,5 @@ export async function newLane(cwd: string, name: string, opts: { initiative?: st
   } catch {
     notes.push("BMAD has no active initiative here: set core.active_initiative in _bmad/custom/config.user.toml of the main checkout, or pass --initiative to lanes");
   }
-  return { ok: true, name, path, lane: lane.id, main, initiative, hook: hook.change, notes };
+  return { ok: true, name, path, lane: lane.id, main, initiative, hook: hook.changes, notes };
 }
