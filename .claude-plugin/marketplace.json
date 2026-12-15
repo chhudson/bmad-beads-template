@@ -9,7 +9,7 @@
       "name": "lanes",
       "source": "./plugin",
       "description": "Parallel lanes for a BMAD 7 project: claim a ticket, build it in its own worktree, land it through a pull request.",
-      "version": "1.0.0"
+      "version": "1.0.1"
     }
   ]
 }

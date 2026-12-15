@@ -9,9 +9,9 @@ A Claude Code plugin, `lanes`, adds `/lanes:` skills and keeps a lane's claim re
 Claude works: `/plugin marketplace add chhudson/bmad-lanes`, then
 `/plugin install lanes@bmad-lanes`.
 
-**Status: 1.0.0, released 2026-12-15** as the npm package `bmad-lanes`. In a BMAD 7 project's
-checkout, `npx bmad-lanes install` writes the files it owns, and `npx bmad-lanes --help` lists
-the other commands. The design is [ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md); the
+**Status: released** as the npm package `bmad-lanes`; 1.0.0 came out on 2026-12-15. In a BMAD 7
+project's checkout, `npx bmad-lanes install` writes the files it owns, and `npx bmad-lanes --help`
+lists the other commands. The design is [ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md); the
 plan and its progress are in [issue #87](https://github.com/chhudson/bmad-lanes/issues/87).
 
 Looking for the BMAD 6 and beads template? It is v0.x, on the
