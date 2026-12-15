@@ -1,27 +1,10 @@
-# --- beads: the Dolt database is never committed; sync is `bd dolt push/pull` ---
-# (.beads/.gitignore, written by `bd init`, covers embeddeddolt/, dolt/, locks, etc.)
-.beads/*.db*
-.beads/embeddeddolt/
-.beads/dolt/
-# Session/interaction log — changes every session and dirties the tree, which
-# trips BMAD build's "working tree clean?" check. Never useful in git history.
-.beads/interactions.jsonl
-
-# --- BMAD: installer output is regenerated; only _bmad/custom/ carries team intent ---
-# Keep _bmad/ committed so a clone has the exact skill versions the team planned with.
-_bmad/custom/config.user.toml
-_bmad/custom/*.user.toml
-_bmad-output/**/.memlog.md.bak
+# --- Node ---
+node_modules/
+dist/
+*.tsbuildinfo
 
 # --- Claude Code ---
 .claude/settings.local.json
-
-# --- Python / uv ---
-.venv/
-__pycache__/
-*.pyc
-.pytest_cache/
-.ruff_cache/
 
 # --- OS / editor ---
 .DS_Store
@@ -29,6 +12,3 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
-
-# --- template updates (scripts/update_from_template.py): backups and conflict copies ---
-.template-update/
