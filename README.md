@@ -15,7 +15,7 @@ Claude works. Once v1 is on main: `/plugin marketplace add chhudson/bmad-beads-t
 
 Looking for the BMAD 6 and beads template? It is v0.x, on the
 [`v0` branch](https://github.com/chhudson/bmad-beads-template/tree/v0), and its releases are
-unchanged.
+unchanged. [UPGRADING.md](UPGRADING.md) takes a v0.5 project to v1.
 
 ## Licence
 

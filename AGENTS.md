@@ -15,7 +15,8 @@ test suite (`test/`, with the contract it checks in `src/contract.ts`). That sui
 definition of done, and the conformance suite every add-on provider must pass. Weakening a test
 to make it pass is a design change: say so, and say why.
 
-Step 4 is under way. The `lanes` command (`src/`) passes the suite: claims, readiness, status,
+Step 4 is built, and step 5 has its guide: `UPGRADING.md` takes a v0.5 project to v1, rehearsed
+on a real one in a throwaway copy. The `lanes` command (`src/`) passes the suite: claims, readiness, status,
 events and the ticket gate, in plain git. On GitHub, `land` opens or readies the lane's pull
 request, and the open pull request list ends a `landing` claim whose pull request closed
 (ADR 0003). `npx bmad-lanes install` writes into a project the gate's workflow, `.lanes/lanes`,
