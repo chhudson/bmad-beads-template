@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { parseRemote } from "../src/github.ts";
+import { parseRemote, plan } from "../src/github.ts";
 import { FakeGitHub } from "./support/fake-github.ts";
 import { BRANCH, T } from "./support/fixture.ts";
 import { expectFailure, expectOk } from "./support/lanes.ts";
@@ -26,6 +26,57 @@ test("github: a remote URL names the host, owner and repository", () => {
   assert.deepEqual(parseRemote("ssh://git@github.com:22/acme/shop"), want);
   assert.deepEqual(parseRemote("https://git.example.com/acme/shop.git"), { ...want, host: "git.example.com" });
   assert.equal(parseRemote("/tmp/world/origin.git"), undefined, "a local path is no GitHub remote");
+});
+
+/** An environment of only these variables. */
+function vars(v: Record<string, string>): (name: string) => string | undefined {
+  return (name) => v[name];
+}
+
+test("github: a github.com token goes only to github.com; gh's convention, as gh help environment gives it", () => {
+  const dotcom = plan("git@github.com:acme/shop.git", vars({ GH_TOKEN: "dotcom-token" }));
+  assert.equal(dotcom.api, "https://api.github.com");
+  assert.equal(dotcom.token, "dotcom-token");
+
+  const elsewhere = plan("git@code.example.com:acme/shop.git", vars({ GH_TOKEN: "dotcom-token", GITHUB_TOKEN: "dotcom-token" }));
+  assert.equal(elsewhere.api, "https://code.example.com/api/v3");
+  assert.equal(elsewhere.token, undefined, "a token for github.com is not sent to another host");
+  assert.equal(elsewhere.askGh, true, "gh may still have a token it stored for that host");
+});
+
+test("github: an enterprise token goes only to the host GH_HOST names", () => {
+  const ghes = "https://code.example.com/acme/shop.git";
+  const named = plan(ghes, vars({ GH_HOST: "code.example.com", GH_ENTERPRISE_TOKEN: "ghes-token" }));
+  assert.equal(named.token, "ghes-token");
+  const other = plan(ghes, vars({ GH_HOST: "git.corp.example", GH_ENTERPRISE_TOKEN: "ghes-token" }));
+  assert.equal(other.token, undefined, "origin cannot redirect an enterprise token to a host GH_HOST does not name");
+  const unnamed = plan(ghes, vars({ GH_ENTERPRISE_TOKEN: "ghes-token" }));
+  assert.equal(unnamed.token, undefined);
+});
+
+test("github: an API someone configured gets only a token given with it, never one from gh", () => {
+  const actions = plan("https://github.com/acme/shop", vars({
+    GITHUB_API_URL: "https://api.github.com",
+    GITHUB_GRAPHQL_URL: "https://api.github.com/graphql",
+    GITHUB_TOKEN: "actions-token",
+  }));
+  assert.equal(actions.token, "actions-token", "GitHub Actions sets the URLs and the token together");
+  assert.equal(actions.askGh, false);
+
+  const graphqlOnly = plan("https://github.com/acme/shop", vars({ GITHUB_GRAPHQL_URL: "https://graphql.example.net/graphql" }));
+  assert.equal(graphqlOnly.askGh, false, "configuring either URL is configuring the API");
+
+  const split = plan("https://github.com/acme/shop", vars({
+    GITHUB_API_URL: "https://api.github.com",
+    GITHUB_GRAPHQL_URL: "https://graphql.example.net/graphql",
+    GH_TOKEN: "dotcom-token",
+  }));
+  assert.match(split.problem ?? "", /different hosts/, "one token is never sent to two hosts");
+});
+
+test("github: a ghe.com host needs its API named", () => {
+  const p = plan("https://acme.ghe.com/acme/shop.git", vars({ GH_TOKEN: "token" }));
+  assert.match(p.problem ?? "", /GITHUB_API_URL/);
 });
 
 async function world(t: TestContext, token: string | null = "test-token"): Promise<{ w: World; fake: FakeGitHub }> {

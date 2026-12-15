@@ -15,11 +15,19 @@ template runs without asking.
 
 ## The GitHub token
 
-`lanes land` calls GitHub's API with a token from `GH_TOKEN`, else `GITHUB_TOKEN` (set in GitHub
-Actions), else `gh auth token`, which reads the token `gh` keeps in the system keychain. It asks
-`gh` only when it talks to the API of the host `origin` points at. When `GITHUB_API_URL` names
-another API, a token must be given explicitly, so a stored token is never sent to an address
-someone configured. `LANES_HOST=none` makes `lanes` call no API at all.
+`lanes land` calls GitHub's API, and sends a token only where it belongs:
+
+- To github.com: `GH_TOKEN`, else `GITHUB_TOKEN`, as with `gh`.
+- To any other host (GitHub Enterprise Server): `GH_ENTERPRISE_TOKEN` or
+  `GITHUB_ENTERPRISE_TOKEN`, and only when `GH_HOST` names that host. This is stricter than
+  `gh`, so a repository's `origin` alone cannot draw a token to a host you did not name.
+- Without one of those, `gh auth token --hostname <host>`: the token `gh` stored for that host,
+  in the system keychain.
+- To an API set with `GITHUB_API_URL` or `GITHUB_GRAPHQL_URL`, as GitHub Actions sets them: only
+  a token given in the environment with it, never one from `gh`, and only if both URLs name the
+  same host.
+
+`LANES_HOST=none` makes `lanes` call no API at all.
 
 ## What claims and the ticket gate guarantee
 

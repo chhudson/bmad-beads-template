@@ -4,9 +4,7 @@
  * Where to talk to: GITHUB_API_URL and GITHUB_GRAPHQL_URL (GitHub Actions sets both), else the
  * API of the host origin points at (api.github.com, or `<host>/api/v3` for GitHub Enterprise
  * Server). Which repository: GITHUB_REPOSITORY (`owner/repo`, also set by Actions), else origin's
- * URL. The token: GH_TOKEN, else GITHUB_TOKEN, else `gh auth token` for that host, which reads
- * the token `gh` keeps in the system keychain. `gh` is asked only when the API is the host's own,
- * so a token is never sent to an API URL someone configured.
+ * URL. Which token, and which hosts it may go to: see `plan`.
  *
  * Marking a pull request ready for review exists only in GraphQL: the REST update endpoint can
  * change a pull request's title, body, state and base, not its draft flag.
@@ -46,37 +44,115 @@ function env(name: string): string | undefined {
   return v ? v : undefined;
 }
 
+export type Getter = (name: string) => string | undefined;
+
+/** Where lanes would talk to, and with which token, decided without touching the network. */
+export interface Plan {
+  host: string;
+  owner: string | undefined;
+  repo: string | undefined;
+  api: string;
+  graphql: string;
+  token: string | undefined;
+  /** Whether `gh auth token --hostname <host>` may supply the token. */
+  askGh: boolean;
+  /** Set when lanes must refuse to send a token at all. */
+  problem: string | undefined;
+}
+
+/** Hosts `gh` gives GH_TOKEN and GITHUB_TOKEN to (`gh help environment`); every other host is Enterprise Server. */
+function dotcomFamily(host: string): boolean {
+  return host === "github.com" || host === "github.localhost" || host.endsWith(".ghe.com");
+}
+
+/**
+ * Where to talk to, and with which token. A token goes only where it belongs:
+ *
+ * - An API someone configured (GITHUB_API_URL or GITHUB_GRAPHQL_URL, as GitHub Actions sets them)
+ *   gets the token given with it and never one from `gh`. Both URLs must name one host.
+ * - github.com gets GH_TOKEN or GITHUB_TOKEN, as with `gh`.
+ * - Any other host gets GH_ENTERPRISE_TOKEN only when GH_HOST names it, which is stricter than
+ *   `gh`: a repository's origin alone cannot draw a token to a host the user did not name.
+ * - Without such a token, `gh auth token --hostname <host>` may supply one `gh` stored for it.
+ */
+export function plan(originUrl: string, get: Getter): Plan {
+  const remote = parseRemote(originUrl);
+  const host = remote?.host ?? "github.com";
+  const named = get("GITHUB_REPOSITORY")?.split("/");
+  const base = { host, owner: named?.[0] ?? remote?.owner, repo: named?.[1] ?? remote?.repo };
+  const apiSet = get("GITHUB_API_URL");
+  const graphqlSet = get("GITHUB_GRAPHQL_URL");
+
+  if (apiSet !== undefined || graphqlSet !== undefined) {
+    const api = (apiSet ?? (host === "github.com" ? "https://api.github.com" : `https://${host}/api/v3`)).replace(/\/+$/, "");
+    const graphql = graphqlSet ?? (host === "github.com" ? "https://api.github.com/graphql" : `https://${host}/api/graphql`);
+    let problem: string | undefined;
+    try {
+      if (new URL(api).host !== new URL(graphql).host) {
+        problem = `GITHUB_API_URL (${api}) and GITHUB_GRAPHQL_URL (${graphql}) name different hosts; lanes sends one token to one host`;
+      }
+    } catch {
+      problem = `GITHUB_API_URL or GITHUB_GRAPHQL_URL is not a URL (${api}, ${graphql})`;
+    }
+    const token = get("GH_TOKEN") ?? get("GITHUB_TOKEN") ?? get("GH_ENTERPRISE_TOKEN") ?? get("GITHUB_ENTERPRISE_TOKEN");
+    return { ...base, api, graphql, token, askGh: false, problem };
+  }
+
+  if (host.endsWith(".ghe.com")) {
+    return {
+      ...base,
+      api: "",
+      graphql: "",
+      token: undefined,
+      askGh: false,
+      problem: `${host} is on GHE.com: set GITHUB_API_URL and GITHUB_GRAPHQL_URL to its API, with GH_TOKEN`,
+    };
+  }
+
+  if (dotcomFamily(host)) {
+    const dotcom = host === "github.com";
+    return {
+      ...base,
+      api: dotcom ? "https://api.github.com" : `https://${host}/api/v3`,
+      graphql: dotcom ? "https://api.github.com/graphql" : `https://${host}/api/graphql`,
+      token: get("GH_TOKEN") ?? get("GITHUB_TOKEN"),
+      askGh: true,
+      problem: undefined,
+    };
+  }
+
+  const ghHost = get("GH_HOST")?.toLowerCase();
+  return {
+    ...base,
+    api: `https://${host}/api/v3`,
+    graphql: `https://${host}/api/graphql`,
+    token: ghHost === host ? (get("GH_ENTERPRISE_TOKEN") ?? get("GITHUB_ENTERPRISE_TOKEN")) : undefined,
+    askGh: true,
+    problem: undefined,
+  };
+}
+
 export async function connect(lane: Lane): Promise<GitHub> {
   const url = (await lane.git.run(["remote", "get-url", "origin"])).stdout.trim();
-  const remote = parseRemote(url);
-  const host = remote?.host ?? "github.com";
-  const named = env("GITHUB_REPOSITORY")?.split("/");
-  const owner = named?.[0] ?? remote?.owner;
-  const repo = named?.[1] ?? remote?.repo;
-  if (!owner || !repo) {
+  const p = plan(url, env);
+  if (p.problem) throw new Failed("error", p.problem);
+  if (!p.owner || !p.repo) {
     throw new Failed("error", `cannot tell which GitHub repository origin is (${url || "no origin"}); set GITHUB_REPOSITORY=owner/repo`);
   }
-  const ownApi = host === "github.com" ? "https://api.github.com" : `https://${host}/api/v3`;
-  const ownGraphql = host === "github.com" ? "https://api.github.com/graphql" : `https://${host}/api/graphql`;
-  const api = (env("GITHUB_API_URL") ?? ownApi).replace(/\/+$/, "");
-  const graphql = env("GITHUB_GRAPHQL_URL") ?? ownGraphql;
-
-  let token = env("GH_TOKEN") ?? env("GITHUB_TOKEN");
-  if (!token && api === ownApi) {
+  let token = p.token;
+  if (!token && p.askGh) {
     try {
-      const r = await run("gh", ["auth", "token", "--hostname", host], { cwd: lane.top });
+      const r = await run("gh", ["auth", "token", "--hostname", p.host], { cwd: lane.top });
       if (r.code === 0) token = r.stdout.trim() || undefined;
     } catch {
       // gh is not installed: the message below says what to do instead.
     }
   }
   if (!token) {
-    throw new Failed(
-      "error",
-      `no GitHub token for ${host}: set GH_TOKEN, sign in with \`gh auth login\`, or set LANES_HOST=none to skip GitHub`,
-    );
+    const how = p.host === "github.com" ? "set GH_TOKEN" : `set GH_HOST=${p.host} and GH_ENTERPRISE_TOKEN`;
+    throw new Failed("error", `no GitHub token for ${p.host}: ${how}, sign in with \`gh auth login\`, or set LANES_HOST=none to skip GitHub`);
   }
-  return { api, graphql, owner, repo, token };
+  return { api: p.api, graphql: p.graphql, owner: p.owner, repo: p.repo, token };
 }
 
 async function call(gh: GitHub, method: string, url: string, body?: unknown): Promise<unknown> {
