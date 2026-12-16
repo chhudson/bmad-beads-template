@@ -82,8 +82,11 @@ owner's to do; agents prepare and report.
     updaters. Each was offered v0.5.1, or nothing new, and once `v0.5.2` was tagged on
     `release/v0.5.2`, v0.5.2; the v0.5.1 project's six files were exactly the release's, and no
     project saw a file of v1's. `npm version` makes a `v<version>` tag, so set the version by hand
-    (step 9) or run it with `--no-git-tag-version`. `claude plugin tag plugin` adds the plugin's own
-    tag, `lanes--v<version>`, after checking that the manifest and the marketplace entry agree.
+    (step 9) or run it with `--no-git-tag-version`. Before `npm publish`, check that `npm whoami`
+    names you: with a lapsed sign-in, npm answers the upload with 404 Not Found rather than asking
+    you to sign in (seen at 1.0.3), and `npm login` renews it. `claude plugin tag plugin` adds the
+    plugin's own tag, `lanes--v<version>`, after checking that the manifest and the marketplace
+    entry agree.
     First release: `npm deprecate bmad-lanes@0.0.1 "placeholder; use 1.0.0 or later"`, then check
     that `npm view bmad-lanes dist-tags` shows `latest` at the new version.
 
@@ -105,6 +108,26 @@ owner's to do; agents prepare and report.
     requests merged with their own heads as merge commits. CI's push run on main passed.
     `bmad-lanes--v1.0.1` and `lanes--v1.0.1` are annotated tags on 35c305e. npm holds 1.0.1,
     published at 22:21 UTC, with `gitHead` 35c305e and 45 files, and `latest` is 1.0.1.
+
+    Done for 1.0.2 on 2026-12-16, carrying ADR 0005. Pull request #93 (`release/1.0.2`, whose six
+    commits include the contract changes of `contract-1.0.2`); once `test` had passed on f8632ea,
+    pushing that commit fast-forwarded main from 7d77ed0 at 03:21 UTC and GitHub marked #93 merged.
+    CI's push run on main passed. `bmad-lanes--v1.0.2` and `lanes--v1.0.2` are annotated tags on
+    f8632ea. `npm publish` asked for the browser sign-in, then answered 202, "Your package is being
+    processed and may take a few minutes to become available"; 1.0.2 appeared about four minutes
+    later, published at 03:26 UTC, with `gitHead` f8632ea and 45 files, as `latest`. Installed the
+    way the gate installs it, `bmad-lanes --version` printed 1.0.2 and `lanes capabilities` listed
+    contract 1's nine verbs.
+
+    Done for 1.0.3 on 2026-12-16, carrying ADR 0006. Pull request #94 (`release/1.0.3`, eight
+    commits); once `test` had passed on ceab611, pushing it fast-forwarded main from f8632ea at
+    15:32 UTC and GitHub marked #94 merged. CI's push run on main passed. `bmad-lanes--v1.0.3` and
+    `lanes--v1.0.3` are annotated tags on ceab611. The first `npm publish` failed with `404 Not
+    Found - PUT https://registry.npmjs.org/bmad-lanes` and no sign-in prompt; `npm whoami` answered
+    401, so the CLI's sign-in had lapsed. After `npm login` the publish went through: 1.0.3 was
+    published at 15:38 UTC, with `gitHead` ceab611 and 47 files (new: `dist/workflows.js` and its
+    `.d.ts`), as `latest`. Installed the way the gate installs it, `bmad-lanes --version` printed
+    1.0.3 and `lanes capabilities` listed contract 1's nine verbs.
 
 ## After the first release
 
