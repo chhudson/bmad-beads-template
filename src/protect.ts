@@ -15,7 +15,7 @@ import { hostAdapter } from "./host.ts";
 import { WORKFLOW } from "./install.ts";
 import { openLane, type Lane } from "./lane.ts";
 import { VERSION } from "./package-info.ts";
-import { requireArgs, testChecks } from "./workflows.ts";
+import { repeatable, requireArgs, testChecks } from "./workflows.ts";
 
 /** The gate's job name in the workflow, which is the check's name. */
 export const GATE_CHECK = "ticket gate";
@@ -43,7 +43,14 @@ async function onlyTheGate(lane: Lane, main: string): Promise<string> {
   if (!found || options.length === 0) {
     return `only the ticket gate will be required, and no workflow on origin/${MAIN} runs on pull_request: nothing checks this project's code before a merge. Add a workflow that runs the tests on pull_request and on push to main (the bmad-lanes README, "Setting up a project"), then run protect again with --require-check <its check>`;
   }
-  return `only the ticket gate will be required. Workflows on origin/${MAIN} report these checks on pull requests: ${options.map((c) => `"${c}"`).join(", ")}. To require them as well: npx bmad-lanes@${VERSION} protect ${requireArgs(options)}`;
+  // Job names are repository content: only plain ones are repeated (workflows.ts, `repeatable`).
+  const shown = options.filter(repeatable);
+  const left = options.length - shown.length;
+  const unnamed = `${left} ${left === 1 ? "check whose name is" : "checks whose names are"} not repeated here, being more than letters, digits and plain punctuation`;
+  if (shown.length === 0) {
+    return `only the ticket gate will be required. Workflows on origin/${MAIN} report ${unnamed}; read them in .github/workflows/ and require one with --require-check <its name>`;
+  }
+  return `only the ticket gate will be required. Workflows on origin/${MAIN} report these checks on pull requests: ${shown.map((c) => `"${c}"`).join(", ")}${left > 0 ? `, and ${left} more ${left === 1 ? "whose name is" : "whose names are"} not repeated here` : ""}. To require them as well: npx bmad-lanes@${VERSION} protect ${requireArgs(shown)}`;
 }
 
 export async function protect(cwd: string, opts: { checks: string[] }): Promise<ProtectResult> {

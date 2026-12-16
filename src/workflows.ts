@@ -57,7 +57,22 @@ export function testChecks(workflows: Iterable<string>): { found: boolean; check
   return { found, checks };
 }
 
-/** `--require-check <name>` for each name, quoted when the shell needs it. */
+/**
+ * Whether a check name may be repeated in a note or in a suggested command. Names come from the
+ * repository's workflows, which anyone whose change merges can write, and a person or an agent
+ * reads the note and may paste the command. So only plain names are repeated: letters, digits,
+ * spaces and a little punctuation, nothing a shell expands or a template fills in, and short. A
+ * plain sentence can still read as an instruction; the length cap keeps it short, and the
+ * workflows on main were reviewed before they merged.
+ */
+export function repeatable(name: string): boolean {
+  return /^[\w .,:()[\]\/+-]{1,60}$/.test(name);
+}
+
+/**
+ * `--require-check <name>` for each name. A name that is not plain goes in single quotes, inside
+ * which a shell expands nothing; a quote in it is closed, escaped and reopened.
+ */
 export function requireArgs(checks: readonly string[]): string {
-  return checks.map((c) => `--require-check ${/^[\w./-]+$/.test(c) ? c : `"${c.replaceAll('"', '\\"')}"`}`).join(" ");
+  return checks.map((c) => `--require-check ${/^[\w./-]+$/.test(c) ? c : `'${c.replaceAll("'", "'\\''")}'`}`).join(" ");
 }

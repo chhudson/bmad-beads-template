@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pullRequestChecks, requireArgs, testChecks } from "../src/workflows.ts";
+import { pullRequestChecks, repeatable, requireArgs, testChecks } from "../src/workflows.ts";
 
 const JOBS = `jobs:
   test:
@@ -43,5 +43,16 @@ test("workflows: checks from several workflows, each once, and the arguments tha
   const r = testChecks([`on: push\n${JOBS}`, `on: pull_request\n${JOBS}`, `on: pull_request\njobs:\n  test:\n    runs-on: x\n`]);
   assert.deepEqual(r, { found: true, checks: ["test", "end to end"] });
   assert.deepEqual(testChecks([`on: push\n${JOBS}`]), { found: false, checks: [] });
-  assert.equal(requireArgs(["test", "end to end"]), '--require-check test --require-check "end to end"');
+  assert.equal(requireArgs(["test", "end to end"]), "--require-check test --require-check 'end to end'");
+});
+
+test("workflows: a suggested command never lets a shell expand a name, and odd names are not repeated", () => {
+  // Single quotes: nothing inside expands; a quote inside is closed, escaped and reopened.
+  assert.equal(requireArgs(["it's"]), "--require-check 'it'\\''s'");
+  assert.equal(requireArgs(["$(id)"]), "--require-check '$(id)'");
+  // Job names come from the repository. Only plain ones are repeated, to a person or to an agent.
+  for (const name of ["test", "end to end", "unit (node 22)", "lint: types/strict"]) assert.equal(repeatable(name), true, name);
+  for (const name of ["$(id)", "`id`", "a; rm -rf ~", "unit (${{ matrix.node }})", "it's", 'say "hi"', "x\\y", "a".repeat(101)]) {
+    assert.equal(repeatable(name), false, name);
+  }
 });
