@@ -274,6 +274,8 @@ test("protect: requires pull requests and the gate on an up-to-date branch, with
   assert.deepEqual(body.conditions.ref_name.include, ["refs/heads/main"]);
   const rule = (type: string) => body.rules.find((r) => r.type === type);
   assert.equal(rule("pull_request")?.parameters?.["required_approving_review_count"], 0);
+  // GitHub fills this in as true on create; named, so a later update cannot turn it off by omission.
+  assert.equal(rule("pull_request")?.parameters?.["require_extra_approval_for_unattributed_changes"], true);
   assert.equal(rule("required_status_checks")?.parameters?.["strict_required_status_checks_policy"], true);
   assert.deepEqual(
     rule("required_status_checks")?.parameters?.["required_status_checks"],

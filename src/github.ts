@@ -280,6 +280,9 @@ export function mainRuleset(rules: MainRules): Record<string, unknown> {
           require_code_owner_review: false,
           require_last_push_approval: false,
           required_review_thread_resolution: false,
+          // GitHub's default, named so that an update cannot drop it: one more approval for a
+          // pull request Copilot opens without a person, which changes nothing at 0 approvals.
+          require_extra_approval_for_unattributed_changes: true,
         },
       },
       {
