@@ -275,7 +275,7 @@ loosen them:
     "allowUnsandboxedCommands": false,
     "excludedCommands": [],
     "network": {
-      "allowedDomains": ["github.com", "api.github.com", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"],
+      "allowedDomains": ["github.com", "api.github.com", "raw.githubusercontent.com", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"],
       "allowLocalBinding": true
     },
     "filesystem": { "allowWrite": ["<npm's cache folder>", "<uv's cache folder>"] }
@@ -287,7 +287,10 @@ loosen them:
 
 The hosts are what `.lanes/lanes` itself needs: GitHub for claims and `land`, npm for the pinned
 `bmad-lanes` that `.lanes/lanes` runs through `npx`, and PyPI for the PyYAML that `tickets.py`
-declares and `uv` installs. A project's own hosts, such as its test dependencies' registry, go in
+declares and `uv` installs. `raw.githubusercontent.com` joined after S1's build: the "check, don't
+assume" rule sends builds to vendors' own files, and the build was refused there 8 times while
+checking GitHub Actions' files and its runner's source. It serves repositories' files, as
+github.com already does. A project's own hosts, such as its test dependencies' registry, go in
 its settings; S1 has still to check that Claude Code adds them to the policy's list rather than
 replacing it (lanes-todo needs none).
 
@@ -308,7 +311,7 @@ the rest:
   sandbox names in `HTTPS_PROXY`; curl and git use the proxy on their own. Node reads the variable
   since v24.5.0 and v22.21.0 (nodejs.org, `--use-env-proxy`). Without it, `fetch` to api.github.com
   failed `getaddrinfo ENOTFOUND`; with it, HTTP 200. The sandbox's `NO_PROXY` keeps localhost
-  direct, so the tests still passed.
+  direct, so the tests still passed, and S1's build later landed its pull request through it.
 - `excludedCommands` stays empty. gh fails TLS verification inside the macOS sandbox
   (`x509: OSStatus -26276`), as Claude Code's documentation says of Go tools, and the remedy it
   gives, `gh *` in `excludedCommands`, runs gh with the owner's full access. A lane needs no gh:
@@ -443,10 +446,15 @@ it informs is built, and a result that contradicts a decision above goes back to
   `NODE_USE_ENV_PROXY`, gh, and git in a linked worktree. They also confirmed that a write to the
   home folder fails, that a host off the list is refused (`CONNECT tunnel failed, response 403`),
   and that the temporary folder and the worktree are writable. Measured separately: `start` must run
-  the version origin/main pins ("`bmad-lanes start`"). The build itself then runs in a Herdr tab
-  under the policy with those additions; its transcript gives what the probes could not: what the
-  sandbox stopped during a real build, the claim's renewals, and whether `land` opens the pull
-  request from inside the sandbox. Still open: whether a project's `allowedDomains` add to the
+  the version origin/main pins ("`bmad-lanes start`"). The build then ran in a Herdr tab under the
+  policy with those additions, as `bmad-build-auto ticket 5` in `auto` mode, from 20:43 to 21:22
+  UTC (39 minutes). It renewed the claim three times, 11, 10 and 13 minutes apart, and landed from
+  inside the sandbox: lanes-todo pull request #10, whose new `tests` check ran on the pull request
+  itself and passed in 13 seconds, beside a passing ticket gate. Its transcript shows no command
+  that asked to run outside the sandbox, no permission denial and no refused write. The sandbox
+  refused two things, and the build worked around both: `raw.githubusercontent.com`, 8 times,
+  which the policy now allows; and gh's calls to GitHub's API, 12 times, failing TLS as the probes
+  had shown. Still open: whether a project's `allowedDomains` add to the
   policy's, whether `disableBypassPermissionsMode` holds from `--settings`, whether
   `blockReadsOutsideWorkingDirectories` leaves a lane working, whether an organization account's
   managed settings or policy limits change the policy, and how far `denyWrite` can narrow the
@@ -537,3 +545,5 @@ it informs is built, and a result that contradicts a decision above goes back to
    build ran: `start` runs the version origin/main pins; the lane policy gains npm's and uv's
    caches, `allowLocalBinding` and `NODE_USE_ENV_PROXY`; gh stays out of a lane; Herdr tabs come
    from `herdr-app`; process reading on macOS moves to bounded and localhost to not bounded.
+6. After S1's build, at the owner's request: `raw.githubusercontent.com` joins the policy's hosts,
+   and the build's results are recorded under "Measurements".
