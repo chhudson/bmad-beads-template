@@ -300,6 +300,31 @@ test("protect: when GitHub refuses, the message says what GitHub said", TIMEOUT,
   assert.equal(fake.rulesets.length, 0);
 });
 
+test("protect: a 403 says what GitHub requires and what the gate does meanwhile; other errors do not", TIMEOUT, async (t) => {
+  const { o, fake } = await withGitHub(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  await o.commitAll("Install bmad-lanes");
+  await o.git("push", "-q", "--no-verify", "origin", "main"); // the owner lands the install once, before main is protected
+
+  fake.failNext.set("GET /repos/acme/shop/rulesets", 404);
+  const other = await bmadLanes(o, "protect");
+  assert.equal(other.code, 1);
+  assert.match(other.json.message ?? "", /404 the fake was told to fail/);
+  assert.doesNotMatch(other.json.message ?? "", /GitHub Pro/);
+
+  // On GitHub Free a private repository is refused at the list call already (release checklist
+  // step 12): "403 Upgrade to GitHub Pro or make this repository public to enable this feature."
+  fake.failNext.set("GET /repos/acme/shop/rulesets", 403);
+  const r = await bmadLanes(o, "protect");
+  assert.equal(r.code, 1);
+  const message = r.json.message ?? "";
+  assert.match(message, /403 the fake was told to fail/, "GitHub's own words are kept");
+  assert.match(message, /admin/);
+  assert.match(message, /GitHub Pro/);
+  assert.match(message, /does not block a merge/);
+  assert.equal(fake.rulesets.length, 0);
+});
+
 test("protect requires the check the shipped workflow's job reports", async () => {
   const shipped = parse(await readFile(join(REPO_ROOT, "assets", "github", "workflows", "lanes-gate.yml"), "utf8")) as {
     jobs: Record<string, { name?: string }>;

@@ -155,6 +155,16 @@ export async function connect(lane: Lane): Promise<GitHub> {
   return { api: p.api, graphql: p.graphql, owner: p.owner, repo: p.repo, token };
 }
 
+/** GitHub answered with an error status. The message keeps what GitHub said. */
+export class GitHubError extends Failed {
+  readonly status: number;
+
+  constructor(status: number, message: string) {
+    super("error", message);
+    this.status = status;
+  }
+}
+
 async function call(gh: GitHub, method: string, url: string, body?: unknown): Promise<unknown> {
   let res: Response;
   try {
@@ -181,7 +191,7 @@ async function call(gh: GitHub, method: string, url: string, body?: unknown): Pr
   }
   if (!res.ok) {
     const said = (data as { message?: unknown } | null)?.message;
-    throw new Failed("error", `GitHub ${method} ${new URL(url).pathname}: ${res.status} ${typeof said === "string" ? said : res.statusText}`);
+    throw new GitHubError(res.status, `GitHub ${method} ${new URL(url).pathname}: ${res.status} ${typeof said === "string" ? said : res.statusText}`);
   }
   return data;
 }
