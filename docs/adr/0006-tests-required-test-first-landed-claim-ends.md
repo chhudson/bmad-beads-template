@@ -1,6 +1,6 @@
 # ADR 0006: tests are a required check, test-first is a project rule, and a landed claim ends
 
-- Status: proposed (2026-12-16)
+- Status: accepted (2026-12-16)
 - Amends: ADR 0001, "Landing and review" (the three required checks); ADR 0002, "The contract" and
   "The claim lifecycle" (what `heartbeat`, `release` and `land` answer once a claim's ticket has
   landed, and what `heartbeat` returns)
@@ -72,7 +72,9 @@ against the bar below. bmad-lanes makes the gap visible instead:
   bar this repository's own CI meets (`checkCi` in `test/support/workflow-checks.ts`): triggers
   `pull_request` and `push` only, never `pull_request_target`; `permissions: { contents: read }`;
   actions pinned to a commit with a version comment; no `${{ }}` inside `run:`;
-  `persist-credentials: false` on the checkout; a stable check name.
+  `persist-credentials: false` on the checkout; a stable check name. It suggests making that
+  workflow a ticket in the plan, so that a lane builds it test-first like any other work, the owner
+  reviews it, and `protect --require-check` makes it required once it has landed.
 
 Both are warnings. Nothing refuses: a project may run its tests on another CI, whose check
 `--require-check` accepts from any source (SECURITY.md), or may not have tests yet.
