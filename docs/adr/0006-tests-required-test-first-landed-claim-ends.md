@@ -64,9 +64,10 @@ against the bar below. bmad-lanes makes the gap visible instead:
 - `install` and `update` look for a workflow, other than the gate's, that runs on `pull_request`.
   Finding none, they end with a warning: the gate checks the ticket, not the code; nothing runs
   this project's tests before a merge; the README says what such a workflow needs.
-- `protect` reads the check runs on main's latest commit. When it would require only the gate, it
-  warns, naming the checks it saw and the `--require-check <name>` that would require one, or
-  saying that none ran.
+- `protect` reads the workflows on origin/main. When it would require only the gate, it warns,
+  naming the jobs of the workflows that run on `pull_request` (an Actions job's name is its check's
+  name) and the `--require-check <name>` that would require one, or saying that no workflow does.
+  A check from another CI is not seen, and `--require-check` takes it all the same.
 - The README's "Setting up a project" gains a step: a workflow that runs the project's tests on
   `pull_request` and on `push` to main, made required with `protect --require-check`. It gives the
   bar this repository's own CI meets (`checkCi` in `test/support/workflow-checks.ts`): triggers
@@ -94,11 +95,12 @@ owner's review are the controls.
 ### A landed claim ends
 
 `heartbeat`, `release` and `land` read main when the lane's claim is `landing`, the one state under
-which its ticket can land. Once the ticket's status on main is `built` or `done`, the claim has
-ended: the verb answers `no-claim` (exit 3), as for a lane that never claimed, and the lane forgets
-the claim. The rules need no change: the activation check claims on exit 3, and the session-start
-hook says the lane holds no ticket. A landing that was merged and then reverted is not built on
-main, so its claim stays `landing`, and ADR 0003 still ends it.
+which its ticket can land. While the ticket's status on main is `built` or `done`, the claim has
+ended: the verb answers `no-claim` (exit 3), as for a lane that never claimed. The rules need no
+change: the activation check claims on exit 3, and the session-start hook says the lane holds no
+ticket. The lane keeps its record of the claim, so the answer follows main: a landing that was
+merged and then reverted is not built on main, its claim reads `landing` again, and ADR 0003 still
+ends it. The lane's next claim replaces the record.
 
 ### Every build can read its lane's port
 
@@ -134,5 +136,7 @@ still means "refused, nothing changed", and a consumer written for 1.0 still rea
 | `protect` refuses to run without a test check | rejected: a project may test on another CI or have no tests yet; a warning leaves the decision with the owner |
 | enforcing test-first order in CI, such as a test-only first commit | rejected: CI cannot see the order honestly, and a required commit shape is easy to fake |
 | mutation testing in CI | deferred: it measures whether tests can fail, but it is heavy and language-specific |
+| `protect` reads the check runs on main's latest commit (the ADR's first text) | replaced before release: a `pull_request` workflow runs on the pull request's merge branch, so a squash-merged commit on main carries only `push` checks, never the gate's or a test job that runs on pull requests only |
+| the lane forgets a landed claim (the ADR's first text) | replaced before release: answering from main on each call needs no state, and follows a landing that is later reverted |
 | `heartbeat` returns the claim as `landed` | rejected: the rules and the hook would have to treat `landed` as holding nothing; `no-claim` already means that everywhere |
 | the port passed to the build as an environment variable | deferred to a lane launcher, which needs its own ADR; `heartbeat` works in any session |
