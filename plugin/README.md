@@ -15,4 +15,9 @@ plugin runs the project's own `.lanes/lanes`. A lane without the plugin still wo
 guarded; the plugin saves steps.
 
 Install: `/plugin marketplace add chhudson/bmad-lanes`, then
-`/plugin install lanes@bmad-lanes`. The hooks run with Node 22.18 or later.
+`/plugin install lanes@bmad-lanes` at user scope (from a shell:
+`claude plugin install lanes@bmad-lanes --scope user`). A lane is its own checkout: a
+project-scope install lives in the main checkout's `.claude/settings.json` and reaches a lane only
+once that file is committed and on the lane's branch. In a lane without the plugin, `/lanes:claim`
+is an unknown command. The hooks run with Node 22.18 or later, and do nothing outside a
+bmad-lanes project.
