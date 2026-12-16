@@ -92,6 +92,28 @@ The Lanes section of AGENTS.md says the same for agents that do not run BMAD's s
 the order mechanically: CI sees only the result. The rule, the plan's record of red runs, and the
 owner's review are the controls.
 
+### Check, don't assume is a project rule
+
+Added 2026-12-16 at the owner's request, before release. Tests catch a wrong assumption about the
+project's own code; a fact about code or a service the build did not write can be wrong in a way a
+test built on the same memory repeats. BMAD 7.2.1 asks for evidence only in its research skill,
+`bmad-deep-recon` ("Never conclude from training data alone"), not in its build skills. This
+session's own record shows the need: `protect`'s warning was first designed on check runs, until
+GitHub's docs showed that a pull request's checks run on its merge branch. The rules gain a second
+persistent fact for the same skills, and the Lanes section says the same:
+
+> bmad-lanes: check, don't assume. When the change relies on a fact about code or a service it did
+> not write (an API, a flag, a default, a limit, how a version behaves), check it in this session
+> before relying on it: the project's vendored docs if it keeps them, then the library's or
+> vendor's own docs (through a docs server if this session has one), then web search with the
+> search tools this session provides. Prefer the vendor's own pages, confirm a figure that matters
+> in two independent sources, and never paste code from a search result. Record each such fact in
+> the plan with where you checked it, and say what you could not check.
+
+It names no search provider: a session uses the tools it has, and a project that prefers one names
+it in its own settings, for BMAD's research skill in `external_sources`. As with test-first, the
+plan's record is what review checks.
+
 ### A landed claim ends
 
 `heartbeat`, `release` and `land` read main when the lane's claim is `landing`, the one state under
@@ -120,8 +142,8 @@ still means "refused, nothing changed", and a consumer written for 1.0 still rea
 
 - A project without tests in CI sees the warning at every `install`, `update` and `protect` until it
   adds them. Nothing is refused.
-- Test-first holds as well as agents follow rules, and F8 showed they follow them loosely. The
-  plan's record of red runs gives review something to check.
+- Test-first and checking facts hold as well as agents follow rules, and F8 showed they follow
+  them loosely. The plan's record of red runs and of checked facts gives review something to check.
 - `heartbeat`, `release` and `land` on a `landing` claim run `tickets.py status` on main once, as
   `status` already does.
 - After its pull request merges, a lane no longer reports its ticket as waiting for review; until it

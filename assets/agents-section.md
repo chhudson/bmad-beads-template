@@ -49,6 +49,13 @@ starts by saying which ticket the lane holds.
   pass. Record each red run in the story's plan.
 - A server you start for a ticket listens on the lane's port, `lane.port` in the output of
   `.lanes/lanes heartbeat`, so that lanes running side by side never collide.
+- Check, don't assume. When a change relies on a fact about code or a service it did not write
+  (an API, a flag, a default, a limit, how a version behaves), check it in this session before
+  relying on it: the project's vendored docs if it keeps them, then the library's or vendor's own
+  docs (through a docs server if this session has one), then web search with the search tools this
+  session provides. Prefer the vendor's own pages, confirm a figure that matters in two independent
+  sources, and never paste code from a search result. Record each such fact in the story's plan
+  with where you checked it, and say what you could not check.
 - A ticket with `hitl` set needs a person; only a claim made with `--human` can take it.
 - `plan_checkpoint`: a person approves the plan before the build. `done_checkpoint`: after the
   ticket, stop until a person says to continue. `lanes ready` shows both on every ticket.

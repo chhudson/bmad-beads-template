@@ -13,6 +13,7 @@ persistent_facts = [
   "bmad-lanes: agents never approve, merge or arm auto-merge a pull request. The owner merges.",
   "bmad-lanes: test first. Write each test before the code it checks, run it, and watch it fail for the reason you expect; then write the code that makes it pass. Never weaken, skip or delete a test to make it pass: if a test is wrong, say why in the plan. Record each red run in the plan.",
   "bmad-lanes: a server this build starts listens on this lane's port, `lane.port` in the output of `.lanes/lanes heartbeat`, never on a default port that another lane may be using.",
+  "bmad-lanes: check, don't assume. When the change relies on a fact about code or a service it did not write (an API, a flag, a default, a limit, how a version behaves), check it in this session before relying on it: the project's vendored docs if it keeps them, then the library's or vendor's own docs (through a docs server if this session has one), then web search with the search tools this session provides. Prefer the vendor's own pages, confirm a figure that matters in two independent sources, and never paste code from a search result. Record each such fact in the plan with where you checked it, and say what you could not check.",
 ]
 
 [[rules]]

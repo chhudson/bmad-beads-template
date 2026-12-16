@@ -187,6 +187,8 @@ test("install: the Lanes section asks for test first and the lane's port (ADR 00
   assert.match(agents, /test first/i);
   assert.match(agents, /watch it fail/);
   assert.match(agents, /lane\.port/);
+  assert.match(agents, /check, don't assume/i, "and the evidence rule");
+  assert.match(agents, /with where you checked it/);
 });
 
 test("install: refuses without BMAD 7, and --dry-run writes nothing", TIMEOUT, async (t) => {

@@ -74,6 +74,8 @@ test("rules: the build skills and the dev agent resolve with the lanes instructi
     assert.match(facts, /test first/i, `${skill}: the test-first rule`);
     assert.match(facts, /watch it fail/, `${skill}: a test is seen failing before the code`);
     assert.match(facts, /lane\.port/, `${skill}: servers listen on the lane's port`);
+    assert.match(facts, /check, don't assume/, `${skill}: facts about others' code are checked, not remembered`);
+    assert.match(facts, /Record each such fact in the plan with where you checked it/, `${skill}: the evidence is recorded`);
   }
   assert.match(JSON.stringify(build["activation_steps_append"]), /--human/, "an interactive build is a person's claim");
   assert.match(String(build["on_complete"]), /offer `\.lanes\/lanes land`/);
