@@ -85,7 +85,12 @@ export type RefusalReason =
   /** BMAD marks the ticket `hitl`, so only a claim made with `--human` may take it. */
   | "needs-human"
   /** The ticket gate found a failing check (`checks` says which). */
-  | "gate";
+  | "gate"
+  /**
+   * `land`: the lane's branch does not contain origin/main, so its pull request would fail the
+   * gate's `up-to-date` check. Nothing was pushed. Merge main in and land again (ADR 0005).
+   */
+  | "behind";
 
 export type FailureReason = "error" | "unsupported" | "unreachable";
 

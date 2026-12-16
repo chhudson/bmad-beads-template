@@ -10,6 +10,9 @@ Then run `.lanes/lanes land` at the top of this worktree.
 
 - Exit 0: report `head` and the pull request from `host.operations`. The claim is now
   `landing`: it lasts until the pull request is merged or closed.
+- Exit 3 with `behind`: main has moved on since the branch was cut, and nothing was pushed.
+  Report the message, and offer to do what it says: take origin's copy of the branch first if it
+  asks, merge origin/main in, rerun the tests, then land again.
 - Exit 3 with `no-claim` or `lost`: this lane holds no ticket, or another lane took it over. Do
   not push the branch any other way.
 - Exit 1 or 4: report `message`. The claim stays as it was, and running land again is safe.

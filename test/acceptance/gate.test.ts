@@ -16,7 +16,7 @@ import { test } from "node:test";
 import { BRANCH, T } from "../support/fixture.ts";
 import { expectOk, expectRefused, explain } from "../support/lanes.ts";
 import { sleep } from "../support/proc.ts";
-import { failing } from "../support/views.ts";
+import { claimOf, failing } from "../support/views.ts";
 import { World } from "../support/world.ts";
 
 const TIMEOUT = { timeout: 180_000 };
@@ -169,4 +169,33 @@ test("gate: a dependent fails while its prerequisite is off main, and a stale ba
   await b.push();
   expectOk(await w.gate(BRANCH[T.rules]), "gate");
   await w.merge(BRANCH[T.rules]);
+});
+
+test("land: a branch behind main is refused before anything is pushed, and lands once main is merged in", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const [a, b] = await Promise.all([w.lane("agent-a"), w.lane("agent-b")]);
+
+  // Two lanes start from the same main. b lands first, so a's branch is cut from the old main
+  // (step 12, F9: the gate then failed on up-to-date, and nothing told the lane).
+  const held = expectOk(await a.lanes("claim", T.totals), "claim");
+  expectOk(await b.lanes("claim", T.contract), "claim");
+  await b.build(T.contract, { "app/pricing.ts": 'export const currency = "USD";\n' });
+  expectOk(await b.lanes("land"), "land");
+  await w.merge(BRANCH[T.contract]);
+
+  await a.build(T.totals, { "app/cart.ts": 'export const cartLabel = "Cart (totals)";\n' });
+  const refused = expectRefused(await a.lanes("land"), "land", "behind");
+  assert.ok(refused.message.length > 0, "the refusal says what to do");
+  assert.equal((await w.owner.git("ls-remote", "origin", `refs/heads/${BRANCH[T.totals]}`)).trim(), "", "nothing was pushed");
+  const after = claimOf(expectOk(await w.owner.lanes("status"), "status"), T.totals);
+  assert.equal(after?.state, "held", "the claim stays as it was");
+  assert.equal(after?.generation, held.claim.generation);
+
+  // The lane's own fix, as AGENTS.md gives it: merge main in, and land again.
+  await a.git("fetch", "-q", "origin", "main");
+  await a.git("-c", "user.name=agent-a", "-c", "user.email=agent-a@example.invalid", "merge", "-q", "--no-edit", "origin/main");
+  const landed = expectOk(await a.lanes("land"), "land");
+  assert.equal(landed.claim.state, "landing");
+  expectOk(await w.gate(BRANCH[T.totals]), "gate");
 });

@@ -319,6 +319,22 @@ export async function release(cwd: string): Promise<ReleaseOutput> {
   return { ok: true, verb: "release", released: { initiative: rec.initiative, ticket: rec.ticket, generation: rec.generation } };
 }
 
+/**
+ * What a lane whose branch is behind main should do. If origin's copy of the branch has commits
+ * the lane lacks, such as the merge of main the host's "Update branch" makes, the lane takes them
+ * first: merging main locally as well would make the next push a non-fast-forward.
+ */
+async function behindAdvice(lane: Lane, branch: string): Promise<string> {
+  const theirs = `${NS}/land/origin-branch`;
+  const fetched = await lane.git.run(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "origin", `+refs/heads/${branch}:${theirs}`]);
+  const ahead = fetched.code === 0 && !(await lane.git.test(["merge-base", "--is-ancestor", theirs, "HEAD"]));
+  await lane.git.run(["update-ref", "-d", theirs]);
+  const merge = "merge it in (`git fetch origin main`, then `git merge origin/main`)";
+  return ahead
+    ? `${branch} is behind main, and origin's copy of the branch has commits this lane lacks, such as a merge of main from the host's "Update branch". Take them first (\`git pull --no-rebase origin ${branch}\`), and if main is still missing, ${merge}. Then rerun the tests and land again. Nothing was pushed`
+    : `${branch} is behind main, which has moved on since the branch was cut: ${merge}, rerun the tests and land again. Nothing was pushed`;
+}
+
 export async function land(cwd: string): Promise<LandOutput> {
   const host = hostAdapter();
   const lane = await openLane(cwd);
@@ -326,6 +342,11 @@ export async function land(cwd: string): Promise<LandOutput> {
   const current = (await lane.git.run(["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim();
   if (current !== mine.branch) {
     throw new Failed("error", `the lane is on ${current || "a detached HEAD"}, not on its claim's branch ${mine.branch}`);
+  }
+  // The gate's up-to-date check, against the main heldByMe has just fetched: a branch behind main
+  // would only open a pull request whose gate fails (ADR 0005).
+  if (!(await lane.git.test(["merge-base", "--is-ancestor", await mainSha(lane), "HEAD"]))) {
+    throw new Refused("behind", await behindAdvice(lane, mine.branch));
   }
   const pushed = await lane.git.run(["push", "--quiet", "origin", `HEAD:refs/heads/${mine.branch}`]);
   if (pushed.code !== 0) {

@@ -42,6 +42,7 @@ variable is stripped from the environment the tests run `lanes` in.
 | `plugin.test.ts` | not in the conformance suite: the Claude Code plugin passes `claude plugin validate --strict` (skipped without the CLI); its version matches the package's; every command an agent is told to run exists; no skill pre-approves a checkout file; the hooks never run one; the session-start and renewal hooks in test worlds |
 | `proc.test.ts` | not in the conformance suite: a child process that exits without reading its input does not take lanes down |
 | `package.test.ts` | not in the conformance suite: the packed npm package, installed the way the gate's workflow installs it, and both binaries run from `node_modules` |
+| `land-advice.test.ts` | not in the conformance suite: what this provider's `land` tells a lane whose branch is behind main, including after the owner pressed "Update branch" (ADR 0005) |
 | `github.test.ts` | not in the conformance suite: this provider's GitHub adapter, against a fake GitHub on 127.0.0.1 (`support/fake-github.ts`): `land`, the token rules, and the pull request list that ends a closed landing (ADR 0003) |
 | `acceptance/objectives.test.ts` | 6's pull request half and 7, upgrade path: `todo`, checked outside this suite |
 

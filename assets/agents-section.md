@@ -25,7 +25,11 @@ becomes the end of the lane's id, so it must be unique on this machine.
    `heartbeat` pushes a renewal only once a third of the lease has passed, and says in `renewed`
    whether it did, so a call it did not need costs no push.
 5. Once the story is `built` and committed, `.lanes/lanes land` pushes the branch and puts its
-   pull request up for review.
+   pull request up for review. If main has moved on since the branch was cut, `land` refuses with
+   `behind` and pushes nothing: merge main in (`git fetch origin main`, then
+   `git merge origin/main`), rerun the tests and land again. Its message says when origin's copy
+   of the branch has commits you lack; take those first with
+   `git pull --no-rebase origin <branch>`.
 6. To give a ticket up, `.lanes/lanes release`.
 
 BMAD's build skills do steps 2, 4 and 5 themselves: bmad-lanes adds rules for them to
@@ -50,4 +54,4 @@ starts by saying which ticket the lane holds.
   is not built, whose lane no longer holds the claim, or whose branch is behind main. Merge main
   into the branch, and land again, to fix the last. The owner may press GitHub's "Update branch"
   instead; the branch on origin is then ahead of the lane, so before landing again run
-  `git pull --ff-only origin <branch>` in the lane.
+  `git pull --no-rebase origin <branch>` in the lane.

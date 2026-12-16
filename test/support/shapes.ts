@@ -166,7 +166,7 @@ export function checkOutput(verb: Verb, x: unknown): void {
 export function checkRefusal(x: unknown): void {
   const o = obj(x, "refusal");
   oneOf(o["verb"], "refusal.verb", VERBS);
-  oneOf(o["reason"], "refusal.reason", ["held", "not-ready", "lost", "no-claim", "needs-human", "gate"]);
+  oneOf(o["reason"], "refusal.reason", ["held", "not-ready", "lost", "no-claim", "needs-human", "gate", "behind"]);
   if (typeof o["message"] !== "string") fail("refusal.message", "a string", o["message"]);
   if (o["reason"] === "held") checkClaim(o["holder"], "refusal.holder");
   if (o["reason"] === "gate") arr(o["checks"], "refusal.checks", checkGateCheck);
