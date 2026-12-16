@@ -14,6 +14,8 @@ Report it briefly:
   approves the plan first, or says when to continue after it).
 - `claimed`: tickets BMAD counts as ready that a lane holds already, with the holder's lane and
   the claim's state.
-- `blocked`: tickets whose prerequisites have not landed on main.
+- `blocked`: tickets whose prerequisites have not landed on main, each with `waiting_on`, the
+  tickets (or whole epics, by folder) it waits on. An empty `waiting_on` means BMAD blocks it for
+  another reason, such as a recorded blocker.
 
 If it exits non-zero, report its `message`. Claim nothing unless the user asks.

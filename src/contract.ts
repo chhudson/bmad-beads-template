@@ -116,6 +116,16 @@ export interface Ticket extends TicketRef {
   done_checkpoint: boolean;
 }
 
+export interface BlockedTicket extends Ticket {
+  /**
+   * What BMAD says the ticket waits on, read on `origin/main`: its prerequisites that have not
+   * landed, each named by its ref as `ready` and `claim` name tickets, or an epic folder when it
+   * waits on a whole epic. Empty when BMAD blocks it for another reason, such as a recorded
+   * blocker (ADR 0005).
+   */
+  waiting_on: string[];
+}
+
 export interface Lane {
   id: LaneId;
   /** A port derived from the lane id: stable for a lane, distinct across live lanes. */
@@ -192,8 +202,8 @@ export interface ReadyOutput extends Success<"ready"> {
   ready: Ticket[];
   /** Tickets BMAD lists as ready to start that a live claim takes out of `ready`. */
   claimed: Array<Ticket & { claim: Claim }>;
-  /** BMAD's `blocked` on `origin/main`. */
-  blocked: Ticket[];
+  /** BMAD's `blocked` on `origin/main`, each with what it waits on. */
+  blocked: BlockedTicket[];
 }
 
 export interface ClaimOutput extends Success<"claim"> {

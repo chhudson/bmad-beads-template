@@ -24,6 +24,7 @@ import {
 import {
   CONTRACT_VERSION,
   VERBS,
+  type BlockedTicket,
   type CapabilitiesOutput,
   type Claim,
   type ClaimOutput,
@@ -68,6 +69,17 @@ function toTicket(initiative: string, r: Row): Ticket {
     plan_checkpoint: r.plan_checkpoint,
     done_checkpoint: r.done_checkpoint,
   };
+}
+
+/**
+ * A blocked ticket, with BMAD's `waiting_on` named by the refs the contract uses (ADR 0005). BMAD
+ * writes a prerequisite in the same epic by its bare id, as the plan writes `after`; that id is
+ * looked up among the rows `tickets.py next` returned, by their own `epic` and `id`. Refs into
+ * other epics and epic folders are already in the contract's form.
+ */
+function toBlocked(initiative: string, r: Row, rows: readonly Row[]): BlockedTicket {
+  const waiting_on = r.waitingOn.map((w) => (typeof w === "string" ? w : (rows.find((x) => x.epic === r.epic && x.id === w)?.ref ?? String(w))));
+  return { ...toTicket(initiative, r), waiting_on };
 }
 
 /** The next record of a claim: same ticket, lane, branch and port; one generation on. */
@@ -167,7 +179,7 @@ export async function ready(cwd: string, opts: { initiative?: string | undefined
       const claim = live.get(r.ref);
       return claim ? [{ ...toTicket(initiative, r), claim }] : [];
     }),
-    blocked: plan.blocked.map((r) => toTicket(initiative, r)),
+    blocked: plan.blocked.map((r) => toBlocked(initiative, r, [...plan.ready, ...plan.inProgress, ...plan.blocked, ...plan.refine])),
   };
 }
 

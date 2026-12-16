@@ -114,7 +114,10 @@ export function checkOutput(verb: Verb, x: unknown): void {
         checkTicket(y, p);
         checkClaim(obj(y, p)["claim"], `${p}.claim`);
       });
-      arr(o["blocked"], "ready.blocked", checkTicket);
+      arr(o["blocked"], "ready.blocked", (y, p) => {
+        checkTicket(y, p);
+        arr(obj(y, p)["waiting_on"], `${p}.waiting_on`, str);
+      });
       return;
     case "claim": {
       checkClaim(o["claim"], "claim.claim");

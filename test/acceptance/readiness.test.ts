@@ -116,3 +116,45 @@ test("readiness: a ticket waiting to land stays claimed after its lane's lease w
   assert.ok(!refsOf((await ready(b)).ready).includes(T.totals), "landed: 2.1 is built on main, not ready");
   assert.equal(live(expectOk(await b.lanes("status"), "status")).length, 0);
 });
+
+test("readiness: a blocked ticket says what it waits on, named as lanes ready and lanes claim name tickets", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  // The plan gains prerequisites across epics: 2.1 waits on the whole pricing epic, 2.2 on 1.1
+  // and on its sibling 2.1. BMAD writes a sibling by its bare id (2.2 waits on [1.1, 1], 1.2 on
+  // [1]); the contract names every ticket by its ref (step 12, F4; ADR 0005).
+  await w.owner.write(
+    `_bmad-output/${INITIATIVE}/tickets/epic-cart/tickets/tickets.toml`,
+    [
+      "[[entry]]",
+      "id = 1",
+      'type = "story"',
+      'title = "Cart totals"',
+      'after = ["epic-pricing"]',
+      "",
+      "[[entry]]",
+      "id = 2",
+      'type = "story"',
+      'title = "Cart badge"',
+      'after = ["1.1", 1]',
+      "",
+    ].join("\n"),
+  );
+  await w.owner.commitAll("Plan: the cart waits on pricing");
+  await w.owner.git("push", "-q", "origin", "main");
+
+  const a = await w.lane("agent-a");
+  const r = await ready(a);
+  assert.deepEqual(refsOf(r.ready), [T.contract]);
+  const waits = Object.fromEntries(r.blocked.map((b) => [b.ticket, b.waiting_on]));
+  assert.deepEqual(waits, {
+    [T.rules]: [T.contract],
+    [T.totals]: ["epic-pricing"],
+    [T.badge]: [T.contract, T.totals],
+  });
+  const bmad = (await w.bmadReadiness()).blocked;
+  assert.deepEqual(bmad, [T.rules, T.totals, T.badge].sort(), "BMAD blocks the same tickets");
+  const first = waits[T.rules]?.[0] ?? "";
+  assert.ok(refsOf(r.ready).includes(first), "a prerequisite is named as ready names it");
+  expectOk(await a.lanes("claim", first), "claim");
+});

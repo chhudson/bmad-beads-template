@@ -25,12 +25,19 @@ export const LANDED_STATUSES: ReadonlySet<string> = new Set(["built", "done"]);
 
 export interface Row {
   ref: string;
+  /** The ticket's id within its epic, when it has one. */
+  id: number | null;
   epic: string;
   title: string;
   status: string;
   hitl: boolean;
   plan_checkpoint: boolean;
   done_checkpoint: boolean;
+  /**
+   * On a blocked row, its unmet prerequisites as the plan writes `after`: a number is the id of a
+   * ticket in the same epic, a string a ref into another epic or an epic's folder.
+   */
+  waitingOn: Array<string | number>;
 }
 
 export interface Next {
@@ -70,15 +77,25 @@ function row(x: unknown, path: string): Row {
   const o = obj(x, path);
   const ref = o["ref"];
   if (typeof ref !== "string" && typeof ref !== "number") changed(`${path}.ref`, "a string", ref);
+  const id = o["id"];
+  if (id !== undefined && id !== null && typeof id !== "number") changed(`${path}.id`, "a number or null", id);
   return {
     ref: String(ref),
+    id: id ?? null,
     epic: text(o["epic"], `${path}.epic`),
     title: text(o["title"], `${path}.title`),
     status: text(o["status"], `${path}.status`),
     hitl: flag(o["hitl"], `${path}.hitl`),
     plan_checkpoint: flag(o["plan_checkpoint"], `${path}.plan_checkpoint`),
     done_checkpoint: flag(o["done_checkpoint"], `${path}.done_checkpoint`),
+    waitingOn: waiting(o["waiting_on"], `${path}.waiting_on`),
   };
+}
+
+function waiting(x: unknown, path: string): Array<string | number> {
+  if (x === undefined) return [];
+  if (!Array.isArray(x)) changed(path, "an array", x);
+  return x.map((y, i) => (typeof y === "string" || typeof y === "number" ? y : changed(`${path}[${i}]`, "a string or a number", y)));
 }
 
 function rows(x: unknown, path: string): Row[] {
