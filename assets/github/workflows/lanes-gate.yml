@@ -44,6 +44,9 @@ jobs:
         with:
           node-version: 22
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          # No Actions cache: it would be keyed on Python lock files this repository does not have.
+          enable-cache: false
       - name: Install bmad-lanes outside the checkout
         working-directory: ${{ runner.temp }}
         env:
