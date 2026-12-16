@@ -16,3 +16,6 @@ disable-model-invocation: true
    `npx bmad-lanes@<version> protect` makes the ticket gate a required check on GitHub; add
    `--require-check <name>` for the project's own test check. Run `protect` only when the user
    asks, since it changes the repository's settings.
+5. If the run warned that nothing in CI runs the project's tests, say so plainly: the gate checks
+   the ticket, not the code. Offer to plan a ticket for a test workflow, held to the bar in the
+   bmad-lanes README ("Setting up a project"), rather than writing one now.

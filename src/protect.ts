@@ -13,7 +13,9 @@ import { Failed } from "./errors.ts";
 import { GITHUB_ACTIONS_APP_ID } from "./github.ts";
 import { hostAdapter } from "./host.ts";
 import { WORKFLOW } from "./install.ts";
-import { openLane } from "./lane.ts";
+import { openLane, type Lane } from "./lane.ts";
+import { VERSION } from "./package-info.ts";
+import { requireArgs, testChecks } from "./workflows.ts";
 
 /** The gate's job name in the workflow, which is the check's name. */
 export const GATE_CHECK = "ticket gate";
@@ -22,6 +24,26 @@ export interface ProtectResult {
   ok: true;
   checks: string[];
   operations: HostOperation[];
+  /** Warnings: chiefly, that nothing would check the project's code before a merge (ADR 0006). */
+  notes: string[];
+}
+
+/** The text of every workflow on `main` but the gate's. */
+async function workflowsAt(lane: Lane, main: string): Promise<string[]> {
+  const dir = WORKFLOW.slice(0, WORKFLOW.lastIndexOf("/"));
+  const listed = await lane.git.run(["ls-tree", "--name-only", main, "--", `${dir}/`]);
+  const paths = listed.stdout.split("\n").filter((p) => /\.ya?ml$/.test(p) && p !== WORKFLOW);
+  return Promise.all(paths.map(async (p) => (await lane.git.run(["show", `${main}:${p}`])).stdout));
+}
+
+/** What to say when only the gate would be required: the checks the workflows on main could add. */
+async function onlyTheGate(lane: Lane, main: string): Promise<string> {
+  const { found, checks } = testChecks(await workflowsAt(lane, main));
+  const options = checks.filter((c) => c !== GATE_CHECK);
+  if (!found || options.length === 0) {
+    return `only the ticket gate will be required, and no workflow on origin/${MAIN} runs on pull_request: nothing checks this project's code before a merge. Add a workflow that runs the tests on pull_request and on push to main (the bmad-lanes README, "Setting up a project"), then run protect again with --require-check <its check>`;
+  }
+  return `only the ticket gate will be required. Workflows on origin/${MAIN} report these checks on pull requests: ${options.map((c) => `"${c}"`).join(", ")}. To require them as well: npx bmad-lanes@${VERSION} protect ${requireArgs(options)}`;
 }
 
 export async function protect(cwd: string, opts: { checks: string[] }): Promise<ProtectResult> {
@@ -45,5 +67,6 @@ export async function protect(cwd: string, opts: { checks: string[] }): Promise<
   const operations = await hostAdapter().protectMain(lane, {
     checks: checks.map((context) => (context === GATE_CHECK ? { context, appId: GITHUB_ACTIONS_APP_ID } : { context })),
   });
-  return { ok: true, checks, operations };
+  const notes = checks.length === 1 ? [await onlyTheGate(lane, main)] : [];
+  return { ok: true, checks, operations, notes };
 }

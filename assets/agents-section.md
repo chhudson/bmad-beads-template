@@ -44,6 +44,11 @@ starts by saying which ticket the lane holds.
 ### Rules
 
 - Agents open pull requests but never approve, merge or arm auto-merge one. The owner merges.
+- Test first: write each test before the code it checks, run it, and watch it fail for the reason
+  you expect; then write the code that makes it pass. Never weaken, skip or delete a test to make it
+  pass. Record each red run in the story's plan.
+- A server you start for a ticket listens on the lane's port, `lane.port` in the output of
+  `.lanes/lanes heartbeat`, so that lanes running side by side never collide.
 - A ticket with `hitl` set needs a person; only a claim made with `--human` can take it.
 - `plan_checkpoint`: a person approves the plan before the build. `done_checkpoint`: after the
   ticket, stop until a person says to continue. `lanes ready` shows both on every ticket.

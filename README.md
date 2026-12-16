@@ -26,14 +26,25 @@ shared remote already.
 1. On a branch, run `npx bmad-lanes install`, commit what it lists, and land it through a pull
    request. The pre-push guard it puts in the clone refuses pushes to `main`, so push `main` before
    installing, not after.
-2. Once the gate's workflow is on `main`, `npx bmad-lanes@<version> protect` makes the gate a
-   required check; `install`'s last note gives the command with the version filled in. GitHub
-   allows that on a public repository, or on a private one with GitHub Pro, Team or Enterprise
-   Cloud. A private repository on GitHub Free cannot be protected: the gate still reports on every
-   pull request, but a failing gate does not block a merge.
-3. `npx bmad-lanes lane <name>` makes a lane, a worktree in `.lanes/worktrees/<name>`. The Lanes
+2. Have CI run the project's tests. The gate checks the ticket, not the code, and bmad-lanes
+   writes no test workflow: the command, runtime and services are the project's to choose, and
+   `install` warns while no workflow but the gate runs on pull requests. Add one that runs the tests
+   on `pull_request`, which is what `protect` can require before a merge, and on `push` to main,
+   which catches anything that reaches main another way. Hold it to the bar this repository's own
+   CI meets: triggers `pull_request` and `push` only, never `pull_request_target`;
+   `permissions: { contents: read }`; actions pinned to a commit SHA, with the version in a comment;
+   no `${{ }}` inside `run:`; `persist-credentials: false` on the checkout; a job name that stays
+   put, since it is the check's name. It can be a ticket in the plan: a lane builds it test-first,
+   and you review it like any other work.
+3. Once the gate's workflow is on `main`, `npx bmad-lanes@<version> protect --require-check <check>`
+   makes the gate and your tests' check required; `install`'s last note gives the command with the
+   version filled in, and `protect` warns when it would require the gate alone. GitHub allows that
+   on a public repository, or on a private one with GitHub Pro, Team or Enterprise Cloud. A private
+   repository on GitHub Free cannot be protected: the gate still reports on every pull request, but
+   a failing gate does not block a merge.
+4. `npx bmad-lanes lane <name>` makes a lane, a worktree in `.lanes/worktrees/<name>`. The Lanes
    section that `install` adds to `AGENTS.md` says how a lane claims, builds and lands a ticket.
-4. A new release reaches a project only through `npx bmad-lanes@<version> update`, run on a branch
+5. A new release reaches a project only through `npx bmad-lanes@<version> update`, run on a branch
    and landed like the install: `.lanes/lanes`, the gate's workflow and the plugin's hooks all run
    the version the project pins.
 

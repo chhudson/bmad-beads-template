@@ -68,6 +68,13 @@ test("rules: the build skills and the dev agent resolve with the lanes instructi
   assert.doesNotMatch(autoFacts, /at the start of each step, run/, "and no longer asks for a renewal at every step");
 
   const build = surface(await resolve(o, "bmad-build"), "workflow");
+  // ADR 0006: test-first and the lane's port are the project's rules, for every build skill, not
+  // habits of one person's own settings.
+  for (const [skill, facts] of [["bmad-build-auto", autoFacts], ["bmad-build", JSON.stringify(build["persistent_facts"])]] as const) {
+    assert.match(facts, /test first/i, `${skill}: the test-first rule`);
+    assert.match(facts, /watch it fail/, `${skill}: a test is seen failing before the code`);
+    assert.match(facts, /lane\.port/, `${skill}: servers listen on the lane's port`);
+  }
   assert.match(JSON.stringify(build["activation_steps_append"]), /--human/, "an interactive build is a person's claim");
   assert.match(String(build["on_complete"]), /offer `\.lanes\/lanes land`/);
 

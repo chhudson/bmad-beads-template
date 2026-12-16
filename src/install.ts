@@ -12,12 +12,13 @@
  */
 
 import { createHash } from "node:crypto";
-import { chmod, lstat, mkdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, lstat, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Failed } from "./errors.ts";
 import { Git } from "./git.ts";
 import { ASSETS, VERSION } from "./package-info.ts";
+import { testChecks } from "./workflows.ts";
 
 export const MANIFEST = ".lanes/installed.json";
 export const WORKFLOW = ".github/workflows/lanes-gate.yml";
@@ -263,11 +264,26 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
   changes.push(...hook.changes);
   if (hook.note) notes.push(hook.note);
   if (!opts.dryRun && wrote) {
+    // A ruleset already requires the gate of a workflow that is only rewritten (F11).
+    const newGate = changes.find((c) => c.path === WORKFLOW)?.action === "create";
     notes.push(
-      `commit these files on a branch and land it through a pull request: the pre-push guard refuses pushes straight to main (\`git push --no-verify\` overrides it once). Once ${WORKFLOW} is on main, run \`npx bmad-lanes@${version} protect\` to make its check required`,
+      `commit these files on a branch and land it through a pull request: the pre-push guard refuses pushes straight to main (\`git push --no-verify\` overrides it once)${newGate ? `. Once ${WORKFLOW} is on main, run \`npx bmad-lanes@${version} protect\` to make its check required` : ""}`,
+    );
+  }
+  if (!testChecks(await projectWorkflows(root)).found) {
+    notes.push(
+      `nothing in CI runs this project's tests: no workflow here but the ticket gate runs on pull_request, and the gate checks the ticket, not the code. Add one that runs the tests on pull_request and on push to main (the bmad-lanes README, "Setting up a project", says what it needs, and it can be a ticket in the plan), then \`npx bmad-lanes@${version} protect --require-check <its check>\` makes it required`,
     );
   }
   return result;
+}
+
+/** The text of every workflow in the checkout but the gate's. */
+async function projectWorkflows(root: string): Promise<string[]> {
+  const dir = join(root, dirname(WORKFLOW));
+  if (!existsSync(dir)) return [];
+  const names = (await readdir(dir)).filter((n) => /\.ya?ml$/.test(n) && join(dirname(WORKFLOW), n) !== WORKFLOW);
+  return Promise.all(names.map((n) => readFile(join(dir, n), "utf8")));
 }
 
 const RUN_GUARD = `"$(git rev-parse --path-format=absolute --git-common-dir)/${GUARD}" "$@"`;

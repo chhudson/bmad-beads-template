@@ -40,6 +40,14 @@ function actions(r: Result): Record<string, string> {
   return Object.fromEntries((r.json.changes ?? []).map((c) => [c.path, c.action]));
 }
 
+/** The warning `install` and `update` give while nothing in CI runs the project's tests (ADR 0006). */
+const TESTS_NOTE = /nothing in CI runs this project's tests/;
+
+/** A test workflow of the project's own, triggered on `on` and on pushes to main. */
+function testsWorkflow(on: string, jobs = "  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n"): string {
+  return `name: tests\non:\n  ${on}:\n  push:\n    branches: [main]\npermissions:\n  contents: read\njobs:\n${jobs}`;
+}
+
 async function fresh(t: TestContext): Promise<{ w: World; o: Checkout }> {
   const w = await World.create();
   t.after(() => w.dispose());
@@ -150,7 +158,35 @@ test("update: rewrites what an older version wrote, and needs an earlier install
   const updated = await bmadLanes(o, "update");
   assert.equal(updated.code, 0, JSON.stringify(updated.json));
   assert.equal(actions(updated)[WORKFLOW], "update");
+  // F11: install's note to run protect once the workflow is on main is for a new workflow only.
+  assert.ok(!updated.json.notes?.some((n) => n.includes("to make its check required")), JSON.stringify(updated.json.notes));
   assert.match(await o.read(WORKFLOW), new RegExp(`LANES_VERSION: ${VERSION.replaceAll(".", "\\.")}\\n`));
+});
+
+test("install and update: warn while no workflow but the gate runs on pull requests (ADR 0006)", TIMEOUT, async (t) => {
+  const { o } = await fresh(t);
+  const first = await bmadLanes(o, "install");
+  assert.equal(first.code, 0, JSON.stringify(first.json));
+  assert.ok(first.json.notes?.some((n) => TESTS_NOTE.test(n)), JSON.stringify(first.json.notes));
+
+  // pull_request_target runs with the base's secrets on the pull request's event: not how tests run.
+  await o.write(".github/workflows/tests.yml", testsWorkflow("pull_request_target"));
+  const target = await bmadLanes(o, "update");
+  assert.ok(target.json.notes?.some((n) => TESTS_NOTE.test(n)), `pull_request_target does not count: ${JSON.stringify(target.json.notes)}`);
+
+  await o.write(".github/workflows/tests.yml", testsWorkflow("pull_request"));
+  const tested = await bmadLanes(o, "update");
+  assert.equal(tested.code, 0, JSON.stringify(tested.json));
+  assert.ok(!tested.json.notes?.some((n) => TESTS_NOTE.test(n)), JSON.stringify(tested.json.notes));
+});
+
+test("install: the Lanes section asks for test first and the lane's port (ADR 0006)", TIMEOUT, async (t) => {
+  const { o } = await fresh(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  const agents = await o.read(AGENTS);
+  assert.match(agents, /test first/i);
+  assert.match(agents, /watch it fail/);
+  assert.match(agents, /lane\.port/);
 });
 
 test("install: refuses without BMAD 7, and --dry-run writes nothing", TIMEOUT, async (t) => {
@@ -291,6 +327,29 @@ test("protect: requires pull requests and the gate on an up-to-date branch, with
   assert.equal(second.code, 0);
   assert.equal(fake.rulesets.length, 1, "no second ruleset");
   assert.ok(fake.seen.some((s) => s.method === "PUT"), "the existing ruleset was updated");
+});
+
+test("protect: warns when it would require only the gate, naming what the workflows on main could add (ADR 0006)", TIMEOUT, async (t) => {
+  const { o } = await withGitHub(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  await o.commitAll("Install bmad-lanes");
+  await o.git("push", "-q", "--no-verify", "origin", "main");
+  const bare = await bmadLanes(o, "protect");
+  assert.equal(bare.code, 0, JSON.stringify(bare.json));
+  assert.ok(bare.json.notes?.some((n) => /no workflow on origin\/main runs on pull_request/.test(n)), JSON.stringify(bare.json.notes));
+
+  const jobs = "  test:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm test\n  e2e:\n    name: end to end\n    runs-on: ubuntu-latest\n    steps:\n      - run: npm run e2e\n";
+  await o.write(".github/workflows/tests.yml", testsWorkflow("pull_request", jobs));
+  await o.commitAll("Run the tests in CI");
+  await o.git("push", "-q", "--no-verify", "origin", "main");
+  const named = await bmadLanes(o, "protect");
+  const note = named.json.notes?.find((n) => n.includes("--require-check")) ?? "";
+  assert.match(note, /--require-check test\b/, JSON.stringify(named.json.notes));
+  assert.match(note, /--require-check "end to end"/, "an Actions job's name is its check's name");
+
+  const required = await bmadLanes(o, "protect", "--require-check", "test");
+  assert.equal(required.code, 0, JSON.stringify(required.json));
+  assert.ok(!required.json.notes?.some((n) => /--require-check|no workflow/.test(n)), JSON.stringify(required.json.notes));
 });
 
 test("protect: when GitHub refuses, the message says what GitHub said", TIMEOUT, async (t) => {

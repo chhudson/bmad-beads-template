@@ -130,6 +130,7 @@ async function main(argv: string[]): Promise<number> {
       say(r, () => {
         console.log(`main requires: pull requests, and the checks ${r.checks.map((c) => `"${c}"`).join(", ")} on an up-to-date branch`);
         for (const op of r.operations) console.log(`  ${op.name}  ${op.detail}`);
+        for (const n of r.notes) console.log(`note: ${n}`);
       });
       return EXIT.ok;
     }
