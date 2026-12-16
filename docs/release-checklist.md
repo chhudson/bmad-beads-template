@@ -99,6 +99,13 @@ owner's to do; agents prepare and report.
     packed into 1.0.0 still called the project unreleased; the next release carries the corrected
     one.
 
+    Done for 1.0.1 on 2026-12-15, which changed only that README. Pull requests #89 (the README and
+    AGENTS.md after 1.0.0) and #90 (`release/1.0.1`, on top of #89); once `test` had passed on
+    35c305e, pushing that commit fast-forwarded main from fd79d52, and GitHub marked both pull
+    requests merged with their own heads as merge commits. CI's push run on main passed.
+    `bmad-lanes--v1.0.1` and `lanes--v1.0.1` are annotated tags on 35c305e. npm holds 1.0.1,
+    published at 22:21 UTC, with `gitHead` 35c305e and 45 files, and `latest` is 1.0.1.
+
 ## After the first release
 
 11. Release v0.5.2 on the `v0` branch (ADR 0004). Its release commit is prepared on the local branch
@@ -107,6 +114,22 @@ owner's to do; agents prepare and report.
     once the tag was pushed: 200 on github.com and raw, at its `## v1.0.0` section. Push the branch,
     open its pull request into `v0`, and merge it once the bridge tests pass; tag the merge `v0.5.2`
     (v0 keeps its `vX.Y.Z` tags) and create its GitHub release.
+
+    Done 2026-12-15. Pull request #91, one commit from `release/v0.5.2` into `v0`, passed `test`
+    and was squash-merged as 7ccd9f5. `v0.5.2` is an annotated tag on 7ccd9f5, and its GitHub
+    release, "v0.5.2: bmad-lanes replaces this template", was published at 22:37 UTC; GitHub lists
+    it as the repository's latest release, since v1's releases are tags and npm versions only.
 12. On a real project, run `npx bmad-lanes@<version> install`, then `protect` once the workflow
-    is on main. GitHub's docs did not say whether a personal account can use rulesets on a
-    private repository; if `protect` is refused there, record GitHub's message here.
+    is on main. Done 2026-12-15 with 1.0.1 on chhudson/lanes-todo, a new private repository:
+    BMAD 7.2.1, planned as one standalone epic of four stories (1 and 2 in parallel, 3 after 1,
+    4 after 2 and 3). The install landed through PR #1, whose gate passed with no ticket. On
+    GitHub Free, `protect` was refused: `GitHub GET /repos/chhudson/lanes-todo/rulesets: 403
+    Upgrade to GitHub Pro or make this repository public to enable this feature.` Classic branch
+    protection returns the same 403. After the account moved to GitHub Pro, `protect` created
+    the ruleset. Two lanes, each a Claude Code session with the `lanes` plugin, built tickets 1
+    and 2 at the same time. Lane b's `bmad-build` claimed as a person and landed PR #2, which
+    passed all four gate checks. Lane a's `bmad-build-auto` landed PR #3 after #2 had merged,
+    so the gate failed `up-to-date` until the owner updated the branch, then passed. Ticket 3
+    became ready only once ticket 1 landed. Findings F1 to F10: #92 (main 7d77ed0) fixed or
+    documented all but three; F4, F8 and F9 change the `lanes` contract and are ADR 0005, for
+    1.0.2.

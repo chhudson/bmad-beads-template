@@ -24,7 +24,8 @@ guard, and sections of AGENTS.md, BMAD's `rules.toml` (so the build skills claim
 `.gitattributes` and `.gitignore`. `bmad-lanes protect` makes the gate a required check on main, and
 `bmad-lanes lane <name>` makes a lane worktree. The Claude Code plugin `lanes` is in `plugin/`.
 1.0.0 is on npm. The release steps are in `docs/release-checklist.md`; after the first release,
-v0.5.2 on the `v0` branch and a first install on a real project remain (steps 11 and 12).
+v0.5.2 on the `v0` branch and a first install on a real project (steps 11 and 12) were done the
+same day.
 
 ## Rules
 
