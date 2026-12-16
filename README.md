@@ -33,6 +33,9 @@ shared remote already.
    pull request, but a failing gate does not block a merge.
 3. `npx bmad-lanes lane <name>` makes a lane, a worktree in `.lanes/worktrees/<name>`. The Lanes
    section that `install` adds to `AGENTS.md` says how a lane claims, builds and lands a ticket.
+4. A new release reaches a project only through `npx bmad-lanes@<version> update`, run on a branch
+   and landed like the install: `.lanes/lanes`, the gate's workflow and the plugin's hooks all run
+   the version the project pins.
 
 Looking for the BMAD 6 and beads template? It is v0.x, on the
 [`v0` branch](https://github.com/chhudson/bmad-lanes/tree/v0), and its releases are
