@@ -83,13 +83,67 @@ test("claims: two renewals from the same lane at once both succeed; only another
   const w = await World.create();
   t.after(() => w.dispose());
   const a = await w.lane("agent-a");
-  expectOk(await a.lanes("claim", T.totals), "claim");
-  // An agent renewing at a step while its session's hook renews in the background.
+  expectOk(await a.lanes("claim", T.totals, "--ttl", "3"), "claim");
+  // An agent renewing at a step while its session's hook renews in the background. Each round
+  // waits past a third of the 3-second lease, so both calls find the claim due for renewal and
+  // race to write it (ADR 0005).
+  let written = 0;
   for (let round = 0; round < 3; round++) {
-    const both = await race([() => a.lanes("heartbeat"), () => a.lanes("heartbeat")]);
-    for (const r of both) assert.equal(expectOk(r, "heartbeat").claim.ticket, T.totals, `round ${round}`);
+    await sleep(1_200);
+    const both = (await race([() => a.lanes("heartbeat"), () => a.lanes("heartbeat")])).map((r) => expectOk(r, "heartbeat"));
+    for (const hb of both) assert.equal(hb.claim.ticket, T.totals, `round ${round}`);
+    const renewed = both.filter((hb) => hb.renewed).length;
+    assert.ok(renewed >= 1, `round ${round}: the claim was due, so at least one call renewed it`);
+    written += renewed;
   }
   assert.match(claimOf(expectOk(await w.owner.lanes("status"), "status"), T.totals)?.lane ?? "", /\/agent-a$/);
+  const events = expectOk(await a.lanes("events"), "events").events.filter((e) => e.ticket === T.totals && e.kind === "renew");
+  assert.equal(events.length, written, "the log holds exactly the renewals heartbeat said it wrote");
+});
+
+test("claims: heartbeat renews only once a third of the lease has passed, never shortens a claim, and says whether it renewed", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  const renewals = async () =>
+    expectOk(await a.lanes("events"), "events").events.filter((e) => e.ticket === T.totals && e.kind === "renew").length;
+  const claimed = expectOk(await a.lanes("claim", T.totals, "--ttl", "6"), "claim");
+
+  // Just claimed: two-thirds of the lease is left, so there is nothing to renew and no push.
+  const fresh = expectOk(await a.lanes("heartbeat"), "heartbeat");
+  assert.equal(fresh.renewed, false, "a fresh claim is not renewed");
+  assert.equal(fresh.claim.state, "held");
+  assert.equal(fresh.claim.expires, claimed.claim.expires, "the claim is left as it was");
+  assert.equal(fresh.claim.generation, claimed.claim.generation);
+  assert.equal(await renewals(), 0, "nothing was written");
+
+  // Past a third of the 6-second lease: renewed, one generation on.
+  await sleep(2_500);
+  const due = expectOk(await a.lanes("heartbeat"), "heartbeat");
+  assert.equal(due.renewed, true, "a claim a third through its lease is renewed");
+  assert.equal(due.claim.generation, claimed.claim.generation + 1);
+  assert.ok(Date.parse(due.claim.expires ?? "") > Date.parse(claimed.claim.expires ?? ""), "the renewal moves expiry on");
+  assert.equal(await renewals(), 1);
+
+  // A longer lease than what is left renews at once; a shorter one is no reason to write, and
+  // never shortens the claim.
+  const longer = expectOk(await a.lanes("heartbeat", "--ttl", "600"), "heartbeat");
+  assert.equal(longer.renewed, true, "a longer lease renews at once");
+  assert.ok(Date.parse(longer.claim.expires ?? "") - Date.now() > 500_000, "the claim now runs about 10 minutes");
+  const shorter = expectOk(await a.lanes("heartbeat", "--ttl", "6"), "heartbeat");
+  assert.equal(shorter.renewed, false, "a shorter lease than what is left is not renewed");
+  assert.equal(shorter.claim.expires, longer.claim.expires, "and the claim is not shortened");
+  const own = expectOk(await a.lanes("heartbeat"), "heartbeat");
+  assert.equal(own.renewed, false, "its own 10-minute lease is fresh");
+  assert.equal(await renewals(), 2);
+
+  // A landing claim does not lapse: there is never anything to renew.
+  await a.build(T.totals, { "app/cart.ts": 'export const cartLabel = "Cart (totals)";\n' });
+  expectOk(await a.lanes("land"), "land");
+  const landing = expectOk(await a.lanes("heartbeat"), "heartbeat");
+  assert.equal(landing.claim.state, "landing");
+  assert.equal(landing.renewed, false, "a landing claim is never renewed");
+  assert.equal(await renewals(), 2);
 });
 
 test("claims: a lane that holds nothing has nothing to renew, release or land", TIMEOUT, async (t) => {

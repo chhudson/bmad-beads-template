@@ -21,7 +21,7 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { mkdir, stat, utimes, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -196,7 +196,28 @@ export async function confirmed(claim: ClaimView, wt: Worktree): Promise<Confirm
   return { ticket, initiative, branch };
 }
 
-/** The file whose time says when this lane's claim was last renewed by a hook. */
+/** The file whose time says when a hook last asked lanes to renew this lane's claim. */
 export function renewedMark(wt: Worktree): string {
   return join(wt.gitDir, "bmad-lanes-renewed");
+}
+
+/** How often the renewal hook asks lanes to renew: 10 minutes, or LANES_RENEW_EVERY seconds. */
+export function renewEveryMs(): number {
+  return Number(process.env["LANES_RENEW_EVERY"] ?? 600) * 1000;
+}
+
+/**
+ * Records that a hook asked lanes to renew. After a renewal the next ask comes a whole interval
+ * later. After `renewed: false` it comes half an interval earlier: the claim was fresh because
+ * another caller, such as the agent, renewed it lately, and waiting a whole interval from here
+ * could leave two between renewals (ADR 0005). A reply without `renewed` comes from a lanes older
+ * than 1.0.2, which renewed on every call, so it waits the whole interval too.
+ */
+export async function markAsked(wt: Worktree, reply: LanesReply): Promise<void> {
+  const mark = renewedMark(wt);
+  await writeFile(mark, new Date().toISOString());
+  if (reply.json?.["renewed"] === false) {
+    const earlier = new Date(Date.now() - renewEveryMs() / 2);
+    await utimes(mark, earlier, earlier);
+  }
 }

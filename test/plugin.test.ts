@@ -6,7 +6,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -209,21 +209,24 @@ test("session-start hook: silent outside a bmad-lanes project", TIMEOUT, async (
   assert.deepEqual([plain.code, plain.stdout], [0, ""], "a git checkout without .lanes/lanes");
 });
 
-test("session-start hook: renews the claim and names the ticket, the branch and what to do", TIMEOUT, async (t) => {
+test("session-start hook: names the ticket, the branch and what to do, and renews only a claim that needs it", TIMEOUT, async (t) => {
   const w = await World.create();
   t.after(() => w.dispose());
   const a = await w.lane("agent-a");
-  expectOk(await a.lanes("claim", T.totals), "claim");
-  const before = expectOk(await a.lanes("events"), "events").events.length;
+  expectOk(await a.lanes("claim", T.totals, "--ttl", "6"), "claim");
 
-  const r = await hook("session-start", a.dir, hookEnv(w));
-  assert.equal(r.code, 0);
-  assert.match(r.stdout, /holds ticket 2\.1 of initiative-shop on branch /);
-  assert.ok(r.stdout.includes(BRANCH[T.totals]));
-  assert.match(r.stdout, /\.lanes\/lanes land/);
-  const after = expectOk(await a.lanes("events"), "events").events;
-  assert.equal(after.length, before + 1, "one renewal");
-  assert.equal(after.at(-1)?.kind, "renew");
+  const fresh = await hook("session-start", a.dir, hookEnv(w));
+  assert.equal(fresh.code, 0);
+  assert.match(fresh.stdout, /holds ticket 2\.1 of initiative-shop on branch /);
+  assert.ok(fresh.stdout.includes(BRANCH[T.totals]));
+  assert.match(fresh.stdout, /\.lanes\/lanes land/);
+  assert.doesNotMatch(fresh.stdout, /renewed at session start/, "a fresh claim is not renewed, so the hook does not say it was");
+  assert.equal(await renewals(a, T.totals), 0, "a fresh claim: no renewal");
+
+  await sleep(2_500); // past a third of the 6-second lease
+  const due = await hook("session-start", a.dir, hookEnv(w));
+  assert.match(due.stdout, /renewed at session start/);
+  assert.equal(await renewals(a, T.totals), 1, "a claim a third through its lease: one renewal");
 });
 
 test("session-start hook: with no claim, points a lane at ready and the main checkout at a new lane", TIMEOUT, async (t) => {
@@ -245,24 +248,52 @@ test("session-start hook: says so when another lane took the claim over", TIMEOU
   assert.match(r.stdout, /claim is gone[\s\S]*do not land it/);
 });
 
-test("renew hook: renews at most once per interval, and reports a lost claim", TIMEOUT, async (t) => {
+test("renew hook: asks once per interval, after half of one when the claim was fresh, and reports a lost claim", TIMEOUT, async (t) => {
   const w = await World.create();
   t.after(() => w.dispose());
   const [a, b] = await Promise.all([w.lane("agent-a"), w.lane("agent-b")]);
-  expectOk(await a.lanes("claim", T.totals, "--ttl", "4"), "claim");
-  const start = await renewals(a, T.totals);
+  // A 9-second lease is due for renewal after 3 seconds (ADR 0005); the hook asks every 6.
+  expectOk(await a.lanes("claim", T.totals, "--ttl", "9"), "claim");
+  const every = { LANES_RENEW_EVERY: "6" };
 
-  assert.deepEqual(await hook("renew", a.dir, hookEnv(w)), { code: 0, stdout: "" });
-  assert.equal(await renewals(a, T.totals), start + 1, "first tool call: renewed");
-  await hook("renew", a.dir, hookEnv(w));
-  assert.equal(await renewals(a, T.totals), start + 1, "within 10 minutes: not again");
+  assert.deepEqual(await hook("renew", a.dir, hookEnv(w), every), { code: 0, stdout: "" });
+  assert.equal(await renewals(a, T.totals), 0, "first tool call: asked, and the claim was fresh");
+  await sleep(3_500);
+  await hook("renew", a.dir, hookEnv(w), every);
+  assert.equal(await renewals(a, T.totals), 1, "half an interval after a fresh answer, the hook asks again: renewed");
+  await sleep(3_100);
+  await hook("renew", a.dir, hookEnv(w), every);
+  assert.equal(await renewals(a, T.totals), 1, "after a renewal the hook waits a whole interval, though the claim is due");
   await hook("renew", a.dir, hookEnv(w), { LANES_RENEW_EVERY: "0" });
-  assert.equal(await renewals(a, T.totals), start + 2, "past the interval: renewed");
+  assert.equal(await renewals(a, T.totals), 2, "past the interval: renewed");
 
-  await sleep(5_000);
+  await sleep(9_500);
   expectOk(await b.lanes("claim", T.totals), "claim");
   const lost = await hook("renew", a.dir, hookEnv(w), { LANES_RENEW_EVERY: "0" });
   const out = JSON.parse(lost.stdout) as { hookSpecificOutput: { hookEventName: string; additionalContext: string } };
   assert.equal(out.hookSpecificOutput.hookEventName, "PostToolUse");
   assert.match(out.hookSpecificOutput.additionalContext, /claim is gone/);
+});
+
+test("renew hook: against a lanes that does not say whether it renewed (1.0.1), waits a whole interval", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  // A stand-in for a project pinned to 1.0.1: heartbeat answers without `renewed`, because every
+  // call pushed. Asking again after half an interval would double that project's pushes.
+  const calls = join(w.root, "heartbeat-calls");
+  const old = join(w.root, "lanes-1.0.1");
+  const reply = { ok: true, verb: "heartbeat", claim: { initiative: "initiative-shop", ticket: "2.1", lane: "me@host/agent-a", state: "held", generation: 2, expires: new Date(Date.now() + 1_800_000).toISOString(), branch: BRANCH[T.totals], human: false } };
+  await writeFile(old, `#!/bin/sh\necho "$*" >> ${JSON.stringify(calls)}\necho '${JSON.stringify(reply)}'\n`);
+  await chmod(old, 0o755);
+  const env = { ...w.env, LANES_CMD: old, LANES_RENEW_EVERY: "4" };
+  const asked = async () => (existsSync(calls) ? (await readFile(calls, "utf8")).split("\n").filter(Boolean).length : 0);
+
+  await hook("renew", a.dir, env);
+  assert.equal(await asked(), 1, "first tool call: asked");
+  await sleep(2_500);
+  await hook("renew", a.dir, env);
+  assert.equal(await asked(), 1, "half an interval later: not asked again");
+  await hook("renew", a.dir, env, { LANES_RENEW_EVERY: "0" });
+  assert.equal(await asked(), 2, "past the interval: asked");
 });

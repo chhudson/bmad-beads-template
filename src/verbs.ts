@@ -47,6 +47,11 @@ import { firstLine } from "./proc.ts";
 
 /** An agent renews every 10 minutes or more (ADR 0001); a lease of 30 leaves room for two misses. */
 export const AGENT_TTL = 30 * 60;
+/**
+ * `heartbeat` writes a renewal only when less than this share of the lease is left: for an
+ * agent's 30 minutes, at most one renewal every 10, however many callers ask (ADR 0005).
+ */
+const RENEW_BELOW = 2 / 3;
 /** A person's claim lasts a working day. ADR 0001 leaves the length open. */
 export const HUMAN_TTL = 8 * 60 * 60;
 const ATTEMPTS = 8;
@@ -113,17 +118,21 @@ async function heldByMe(lane: Lane): Promise<StoredClaim> {
 
 /**
  * Writes the next record of this lane's claim, `next(current)`, and retries when another process
- * of the same lane moved the claim first. A claim taken by another lane is `lost`.
+ * of the same lane moved the claim first. A claim taken by another lane is `lost`. When `next`
+ * returns null nothing is written, and `written` is false.
  */
-async function writeMine(lane: Lane, next: (mine: StoredClaim) => ClaimRecord | null): Promise<{ mine: StoredClaim; rec: ClaimRecord }> {
+async function writeMine(
+  lane: Lane,
+  next: (mine: StoredClaim) => ClaimRecord | null,
+): Promise<{ mine: StoredClaim; rec: ClaimRecord; written: boolean }> {
   for (let attempt = 0; attempt < ATTEMPTS; attempt++) {
     const mine = await heldByMe(lane);
     const rec = next(mine);
-    if (rec === null) return { mine, rec: mine };
+    if (rec === null) return { mine, rec: mine, written: false };
     const sha = await write(lane, mine.ref, mine.sha, rec);
     if (sha === "rejected") continue; // moved meanwhile: heldByMe says by whom
     await setMine(lane, rec.state === "released" ? null : sha);
-    return { mine, rec };
+    return { mine, rec, written: true };
   }
   throw new Failed("error", "this lane's claim kept changing while it was being written; try again");
 }
@@ -283,17 +292,25 @@ async function switchTo(lane: Lane, branch: string, main: string): Promise<void>
   await lane.git.out(ahead ? ["checkout", "--quiet", branch] : ["checkout", "--quiet", "-B", branch, from]);
 }
 
+/**
+ * Checks this lane's claim against the remote, and renews it only when less than two-thirds of the
+ * lease is left: the lease `--ttl` asks for, else the claim's own (ADR 0005). Every caller, from an
+ * agent's rule to the plugin's hook, shares that one budget. A longer `--ttl` renews at once; a
+ * shorter one never shortens the claim.
+ */
 export async function heartbeat(cwd: string, opts: { ttl?: number | undefined }): Promise<HeartbeatOutput> {
   const lane = await openLane(cwd);
-  const { rec } = await writeMine(lane, (mine) => {
+  const { rec, written } = await writeMine(lane, (mine) => {
     if (mine.state === "landing") return null; // a landing claim does not lapse: nothing to renew
     const now = Date.now();
     const ttl = opts.ttl ?? mine.ttl ?? AGENT_TTL;
+    const left = mine.expires === null ? 0 : Date.parse(mine.expires) - now;
+    if (left >= ttl * 1000 * RENEW_BELOW) return null; // fresh: renewing now would only spend a push
     return successor(mine, now, { kind: "renew", state: "held", expires: iso(now + ttl * 1000), ttl });
   });
   const v = view(rec, false, Date.now());
   if (!v) throw new Failed("error", "a renewed claim has no view");
-  return { ok: true, verb: "heartbeat", claim: v };
+  return { ok: true, verb: "heartbeat", claim: v, renewed: written };
 }
 
 export async function release(cwd: string): Promise<ReleaseOutput> {

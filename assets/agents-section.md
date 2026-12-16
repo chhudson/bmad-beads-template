@@ -22,13 +22,15 @@ becomes the end of the lane's id, so it must be unique on this machine.
 3. Build it with `bmad-build-auto` on `ticket <ticket>`, or `bmad-build` with a person.
 4. Renew the claim with `.lanes/lanes heartbeat` at least every 10 minutes while you work. An
    agent's claim lapses after 30 minutes without one, and another lane may then take the ticket.
+   `heartbeat` pushes a renewal only once a third of the lease has passed, and says in `renewed`
+   whether it did, so a call it did not need costs no push.
 5. Once the story is `built` and committed, `.lanes/lanes land` pushes the branch and puts its
    pull request up for review.
 6. To give a ticket up, `.lanes/lanes release`.
 
 BMAD's build skills do steps 2, 4 and 5 themselves: bmad-lanes adds rules for them to
-`_bmad/custom/rules.toml`. `bmad-build-auto` claims its ticket, renews the claim at each step
-and lands it at `built`; `bmad-build` claims as a person and offers to land; the dev agent's
+`_bmad/custom/rules.toml`. `bmad-build-auto` claims its ticket, renews the claim at least every
+10 minutes and lands it at `built`; `bmad-build` claims as a person and offers to land; the dev agent's
 unattended loop takes its tickets from `.lanes/lanes ready`.
 
 `.lanes/lanes status` shows every claim, and `.lanes/lanes events` the history of all of them.

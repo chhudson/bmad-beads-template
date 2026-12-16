@@ -131,6 +131,7 @@ export function checkOutput(verb: Verb, x: unknown): void {
     }
     case "heartbeat":
       checkClaim(o["claim"], "heartbeat.claim");
+      bool(o["renewed"], "heartbeat.renewed");
       return;
     case "release":
       checkTicketRef(o["released"], "release.released");

@@ -24,6 +24,12 @@
  * and `land` act for the lane the command runs in. `gate` is what CI runs on a pull request, in a
  * clone that has no personal config.
  *
+ * Renewal: `heartbeat` checks the lane's claim against the shared remote on every call, but writes
+ * a renewal only when less than two-thirds of the lease is left, the lease being `--ttl` when
+ * given, else the claim's own. However many callers ask, a claim is pushed at most once per third
+ * of its lease (ADR 0005). A `--ttl` longer than what is left renews at once; a claim is never
+ * shortened. `renewed` says whether the call wrote.
+ *
  * Human in the loop: `--human` marks a claim made by a person, not an agent. A ticket BMAD marks
  * `hitl` (a person does part of the work) can be claimed only that way. `plan_checkpoint` and
  * `done_checkpoint` pass through on each ticket; as in BMAD, the lane's orchestrator honours them,
@@ -194,6 +200,11 @@ export interface ClaimOutput extends Success<"claim"> {
 
 export interface HeartbeatOutput extends Success<"heartbeat"> {
   claim: Claim;
+  /**
+   * True when this call wrote a renewal; false when the claim had two-thirds of its lease or more
+   * left, or is `landing`, which does not lapse, and the call left it as it was.
+   */
+  renewed: boolean;
 }
 
 export interface ReleaseOutput extends Success<"release"> {

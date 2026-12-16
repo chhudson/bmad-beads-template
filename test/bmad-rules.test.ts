@@ -62,6 +62,10 @@ test("rules: the build skills and the dev agent resolve with the lanes instructi
   const autoFacts = JSON.stringify(auto["persistent_facts"]);
   assert.match(autoFacts, /\.lanes\/lanes ready/, "the shared facts reach it");
   assert.match(autoFacts, /\.lanes\/lanes heartbeat/, "and its own renewal fact, from a second rule");
+  // Step 12 (F8): "at the start of each step" was read as "before most commands", 13 renewals in
+  // 30 minutes. The fact asks for the budget instead (ADR 0005).
+  assert.match(autoFacts, /at least every 10 minutes/, "the renewal fact states the budget");
+  assert.doesNotMatch(autoFacts, /at the start of each step, run/, "and no longer asks for a renewal at every step");
 
   const build = surface(await resolve(o, "bmad-build"), "workflow");
   assert.match(JSON.stringify(build["activation_steps_append"]), /--human/, "an interactive build is a person's claim");

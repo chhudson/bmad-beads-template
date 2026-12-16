@@ -1,12 +1,11 @@
 /**
- * SessionStart: in a bmad-lanes project, renew this lane's claim and tell Claude where it stands:
- * the ticket it holds, or that it holds none, or that another lane took it over. Its plain stdout
- * is added to Claude's context. Outside a bmad-lanes project it prints nothing. It names only the
+ * SessionStart: in a bmad-lanes project, renew this lane's claim if it is due (ADR 0005) and tell
+ * Claude where it stands: the ticket it holds, or that it holds none, or that another lane took it
+ * over. Its plain stdout is added to Claude's context. Outside a bmad-lanes project it prints nothing. It names only the
  * claim fields this checkout confirms (lib.ts, `confirmed`); every other word is fixed text.
  */
 
-import { writeFile } from "node:fs/promises";
-import { checked, confirmed, lanes, lanesWorktree, readInput, renewedMark } from "./lib.ts";
+import { checked, confirmed, lanes, lanesWorktree, markAsked, readInput } from "./lib.ts";
 
 const input = await readInput();
 const wt = await lanesWorktree(input.cwd ?? process.cwd());
@@ -18,13 +17,17 @@ if (wt) {
   if (reply.code === 0 && reply.json?.["claim"] && !claim) {
     lines.push("bmad-lanes: this worktree holds a claim whose fields are not shaped as lanes writes them, so they are not repeated here. Run `.lanes/lanes status`, and check the claim before building.");
   } else if (reply.code === 0 && claim) {
-    await writeFile(renewedMark(wt), new Date().toISOString()).catch(() => undefined);
+    await markAsked(wt, reply).catch(() => undefined);
     const c = await confirmed(claim, wt);
     const what = c.ticket ? `ticket ${c.ticket}${c.initiative ? ` of ${c.initiative}` : ""}` : "a ticket whose name this checkout does not confirm (see `.lanes/lanes status`)";
     const where = c.branch ? ` on branch ${c.branch}` : ", on a branch other than the one checked out here (see `.lanes/lanes status`)";
     const until = claim.state === "landing" ? "its pull request waits for review" : `the claim runs to ${claim.expires ?? "?"}`;
+    const renewal =
+      reply.json?.["renewed"] === true
+        ? "The claim was renewed at session start, and the lanes plugin renews it while you work."
+        : "The lanes plugin renews the claim while you work.";
     lines.push(
-      `bmad-lanes: this worktree's lane holds ${what}${where}; ${until}. The claim was renewed at session start, and the lanes plugin renews it while you work.`,
+      `bmad-lanes: this worktree's lane holds ${what}${where}; ${until}. ${renewal}`,
       claim.state === "landing"
         ? "The ticket is landing: if review asks for changes, commit them on this branch and run `.lanes/lanes land` again."
         : "Work only on this ticket. When the story is built and committed, run `.lanes/lanes land`. Never merge the pull request.",

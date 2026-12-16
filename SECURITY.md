@@ -43,8 +43,8 @@ commit status anyone with push access posts under that name. Checks you add with
 ## What the Claude Code plugin runs
 
 The `lanes` plugin (`plugin/`) has two hooks. At session start, and at most once every 10 minutes
-after a tool call, in the background, each renews the claim of the lane the session is in: a
-push to the shared remote. They act only in a checkout that has `.lanes/installed.json`, and they
+after a tool call, in the background, each asks `lanes heartbeat` to renew the claim of the lane
+the session is in, which pushes to the shared remote when the renewal is due. They act only in a checkout that has `.lanes/installed.json`, and they
 never run a file from the checkout: a plugin hook runs in every session, in any repository, so a
 repository's own `.lanes/lanes` would decide what runs. They read the pinned bmad-lanes version
 from `.lanes/installed.json`, as data, and run that release through `npx` from a folder of your

@@ -1,17 +1,18 @@
 /**
- * PostToolUse, run in the background: renew this lane's claim at most once every 10 minutes while
- * Claude works. An agent's claim lapses after 30 minutes without a renewal (ADR 0002), and each
- * renewal is a push, so it is rationed. Silent unless the claim turns out to be lost; then the
- * reply's additionalContext reaches Claude on its next turn.
+ * PostToolUse, run in the background: ask lanes to renew this lane's claim at most once every 10
+ * minutes while Claude works, or 5 after an answer that the claim was fresh (`markAsked`). An
+ * agent's claim lapses after 30 minutes without a renewal (ADR 0002). `heartbeat` itself decides
+ * whether a renewal is due, since each is a push (ADR 0005). Silent unless the claim turns out to be
+ * lost; then the reply's additionalContext reaches Claude on its next turn.
  *
  * A lock file keeps two tool calls in one lane from renewing at once. lanes copes with that
  * anyway, but each renewal is a push against the host's push budget.
  */
 
-import { open, rm, stat, writeFile } from "node:fs/promises";
-import { lanes, lanesWorktree, readInput, renewedMark } from "./lib.ts";
+import { open, rm, stat } from "node:fs/promises";
+import { lanes, lanesWorktree, markAsked, readInput, renewedMark, renewEveryMs } from "./lib.ts";
 
-const EVERY_MS = Number(process.env["LANES_RENEW_EVERY"] ?? 600) * 1000;
+const EVERY_MS = renewEveryMs();
 const STALE_LOCK_MS = 120_000;
 
 async function ageMs(path: string): Promise<number> {
@@ -37,7 +38,7 @@ if (wt && (await ageMs(renewedMark(wt))) >= EVERY_MS) {
   if (mine) {
     try {
       const reply = await lanes(wt.top, ["heartbeat"], 60_000);
-      if (reply.code === 0 || reply.json?.["reason"] === "no-claim") await writeFile(renewedMark(wt), new Date().toISOString());
+      if (reply.code === 0 || reply.json?.["reason"] === "no-claim") await markAsked(wt, reply);
       if (reply.json?.["reason"] === "lost") {
         const out = {
           hookSpecificOutput: {
