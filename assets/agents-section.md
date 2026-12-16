@@ -46,4 +46,6 @@ starts by saying which ticket the lane holds.
   never get past it with `--no-verify`.
 - The `ticket gate` check fails a pull request whose prerequisites have not landed, whose story
   is not built, whose lane no longer holds the claim, or whose branch is behind main. Merge main
-  into the branch, and land again, to fix the last.
+  into the branch, and land again, to fix the last. The owner may press GitHub's "Update branch"
+  instead; the branch on origin is then ahead of the lane, so before landing again run
+  `git pull --ff-only origin <branch>` in the lane.

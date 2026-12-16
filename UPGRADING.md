@@ -199,6 +199,10 @@ Once the workflow is on main, make the gate a required check, with your own chec
 npx bmad-lanes protect --require-check <your tests' check name>
 ```
 
+GitHub allows this on a public repository, or on a private one with GitHub Pro, Team or Enterprise
+Cloud. On GitHub Free, `protect` on a private repository fails with GitHub's 403, and the gate
+stays a check that reports without blocking a merge.
+
 ### 9. After it lands
 
 In every other clone of the project:

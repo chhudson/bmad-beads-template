@@ -58,9 +58,12 @@ test("install: writes the workflow, the lanes command and an AGENTS.md section, 
     [RULES]: "create",
     [GITATTRIBUTES]: "create",
     [GITIGNORE]: "create",
+    [MANIFEST]: "create",
     [`(this clone's git folder)/${GUARD}`]: "create",
     "(this clone's hooks)/pre-push": "create",
   });
+  // The note pins protect to the release that wrote the files, as .lanes/lanes and the gate are.
+  assert.ok(r.json.notes?.some((n) => n.includes(`npx bmad-lanes@${VERSION} protect`)), JSON.stringify(r.json.notes));
 
   const workflow = await o.read(WORKFLOW);
   assert.ok(!workflow.includes("__LANES_VERSION__"), "the version is filled in");
@@ -162,6 +165,10 @@ test("install: refuses without BMAD 7, and --dry-run writes nothing", TIMEOUT, a
   const r = await run(process.execPath, [join(REPO_ROOT, "src", "bmad-lanes.ts"), "install", "--json"], { cwd: plain, env: w.env });
   assert.equal(r.code, 1);
   assert.match(r.stdout, /BMAD 7 is not set up/);
+  // BMAD's installer copies its skills; `_bmad/` and tickets.py come from its setup step, so the
+  // message names both (release checklist step 12, where rerunning the installer changed nothing).
+  assert.match(r.stdout, /npx bmad-method install/);
+  assert.match(r.stdout, /bmad setup/);
 });
 
 test("install: notes when CLAUDE.md would hide AGENTS.md from Claude Code", TIMEOUT, async (t) => {
@@ -270,6 +277,8 @@ test("protect: requires pull requests and the gate on an up-to-date branch, with
   assert.deepEqual(body.conditions.ref_name.include, ["refs/heads/main"]);
   const rule = (type: string) => body.rules.find((r) => r.type === type);
   assert.equal(rule("pull_request")?.parameters?.["required_approving_review_count"], 0);
+  // GitHub fills this in as true on create; named, so a later update cannot turn it off by omission.
+  assert.equal(rule("pull_request")?.parameters?.["require_extra_approval_for_unattributed_changes"], true);
   assert.equal(rule("required_status_checks")?.parameters?.["strict_required_status_checks_policy"], true);
   assert.deepEqual(
     rule("required_status_checks")?.parameters?.["required_status_checks"],
@@ -293,6 +302,31 @@ test("protect: when GitHub refuses, the message says what GitHub said", TIMEOUT,
   const r = await bmadLanes(o, "protect");
   assert.equal(r.code, 1);
   assert.match(r.json.message ?? "", /403/);
+  assert.equal(fake.rulesets.length, 0);
+});
+
+test("protect: a 403 says what GitHub requires and what the gate does meanwhile; other errors do not", TIMEOUT, async (t) => {
+  const { o, fake } = await withGitHub(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  await o.commitAll("Install bmad-lanes");
+  await o.git("push", "-q", "--no-verify", "origin", "main"); // the owner lands the install once, before main is protected
+
+  fake.failNext.set("GET /repos/acme/shop/rulesets", 404);
+  const other = await bmadLanes(o, "protect");
+  assert.equal(other.code, 1);
+  assert.match(other.json.message ?? "", /404 the fake was told to fail/);
+  assert.doesNotMatch(other.json.message ?? "", /GitHub Pro/);
+
+  // On GitHub Free a private repository is refused at the list call already (release checklist
+  // step 12): "403 Upgrade to GitHub Pro or make this repository public to enable this feature."
+  fake.failNext.set("GET /repos/acme/shop/rulesets", 403);
+  const r = await bmadLanes(o, "protect");
+  assert.equal(r.code, 1);
+  const message = r.json.message ?? "";
+  assert.match(message, /403 the fake was told to fail/, "GitHub's own words are kept");
+  assert.match(message, /admin/);
+  assert.match(message, /GitHub Pro/);
+  assert.match(message, /does not block a merge/);
   assert.equal(fake.rulesets.length, 0);
 });
 

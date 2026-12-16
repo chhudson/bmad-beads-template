@@ -45,6 +45,7 @@ test("workflow: each check catches the mistake it is for", async () => {
       /package manager inside the checkout/,
     ],
     ["a job widening its token", plant("    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    permissions: write-all\n"), /own permissions/],
+    ["setup-uv's cache left on", plant("          enable-cache: false\n", ""), /enable-cache/],
   ];
   for (const [what, text, expected] of cases) {
     const problems = checkWorkflow(text);
@@ -84,6 +85,7 @@ test("ci: each check catches the mistake it is for", async () => {
       /not pinned/,
     ],
     ["a checkout that keeps the token", plant("          persist-credentials: false\n", ""), /persist-credentials/],
+    ["setup-uv's cache left on", plant("          enable-cache: false\n", "          enable-cache: auto\n"), /enable-cache/],
   ];
   for (const [what, text, expected] of cases) {
     const problems = checkCi(text);

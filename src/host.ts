@@ -11,8 +11,16 @@
 
 import type { HostOperation } from "./contract.ts";
 import { Failed } from "./errors.ts";
-import { connect, findOpenPull, markReady, openPull, openPullBranches, putMainRuleset, type MainRules } from "./github.ts";
+import { connect, findOpenPull, GitHubError, markReady, openPull, openPullBranches, putMainRuleset, type MainRules } from "./github.ts";
 import type { Lane } from "./lane.ts";
+
+/**
+ * What a 403 from the rulesets API means for a project. GitHub's docs: "Rulesets are available in
+ * public repositories with GitHub Free and GitHub Free for organizations, and in public and private
+ * repositories with GitHub Pro, GitHub Team, and GitHub Enterprise Cloud."
+ */
+const REFUSED_403 =
+  "GitHub did not let bmad-lanes protect main. A ruleset needs admin rights on the repository, and a private repository needs GitHub Pro, Team or Enterprise Cloud; on GitHub Free, rulesets work on public repositories only. Until main is protected, the ticket gate still runs on every pull request, but a failing gate does not block a merge.";
 
 export interface Landing {
   branch: string;
@@ -59,7 +67,16 @@ const github: HostAdapter = {
     return [{ name: "mark-ready", ok: true, detail: `${open.url} was already ready for review` }];
   },
   async protectMain(lane, rules) {
-    const saved = await putMainRuleset(await connect(lane), rules);
+    let saved;
+    try {
+      saved = await putMainRuleset(await connect(lane), rules);
+    } catch (e) {
+      // On GitHub Free a private repository gets "403 Upgrade to GitHub Pro or make this repository
+      // public" already at the list call (release checklist step 12); missing admin rights is a
+      // 403 too. Say what both mean for the project, keeping GitHub's words.
+      if (e instanceof GitHubError && e.status === 403) throw new Failed("error", `${e.message.replace(/\.?\s*$/, ".")} ${REFUSED_403}`);
+      throw e;
+    }
     return [{ name: saved.created ? "create-ruleset" : "update-ruleset", ok: true, detail: saved.url }];
   },
   async openBranches(lane) {

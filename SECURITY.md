@@ -90,4 +90,6 @@ the shipped workflow installs bmad-lanes outside it (an `.npmrc` there cannot ch
 registry), and the gate runs uv with `--no-config` (a `uv.toml` or `pyproject.toml` there cannot
 choose its package index). A pull request can still change the
 workflow that runs the gate, because a `pull_request` workflow runs the branch's copy of it. The
-gate catches mistakes and stale lanes. It does not stop the author of a pull request.
+gate's claim check reads the claim's state and branch, not who made the commits: a commit anyone
+with push access adds to the branch, GitHub's "Update branch" included, passes under the lane's
+claim. The gate catches mistakes and stale lanes. It does not stop the author of a pull request.

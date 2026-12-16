@@ -40,6 +40,12 @@ function hardening(wf: Obj, text: string): string[] {
       if (typeof run === "string" && run.includes("${{")) {
         problems.push(`job ${id} step ${i}: \${{ }} inside run: puts outside text into the script; pass it through env`);
       }
+      // setup-uv caches by default on pull_request runs, keyed on Python lock files a BMAD project
+      // does not have: the cache is never invalidated, every run carries a warning annotation, and
+      // the Actions cache is written from pull request runs. Nothing here needs it.
+      if (typeof uses === "string" && uses.startsWith("astral-sh/setup-uv@") && obj(s["with"])["enable-cache"] !== false) {
+        problems.push(`job ${id} step ${i}: setup-uv caches by default; set enable-cache: false`);
+      }
     });
   }
   for (const line of text.split("\n")) {
