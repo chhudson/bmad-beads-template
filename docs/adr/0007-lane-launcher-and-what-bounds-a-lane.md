@@ -7,8 +7,10 @@
 - Evidence: the 1.0.2 field test on chhudson/lanes-todo (2026-12-16); Claude Code 2.1.348, its
   `--help` and its documentation at code.claude.com, checked 2026-12-16; anthropics/sandbox-runtime,
   issues #160 and #811 and its Linux source at 6424f93; tmux 3.8a's manual; herdr-core 0.1.23,
-  `hc --help`, and three probes run with it on the owner's Mac (macOS 27.2.1). lanes-todo is
-  private, so the facts this ADR rests on are repeated below.
+  `hc --help`, and three probes run with it on the owner's Mac (macOS 27.2.1); gh 2.107.0's
+  `help environment` and git 2.54's manual; the owner's own move, on 2026-12-16, to separate
+  Claude and GitHub accounts per terminal. lanes-todo is private, so the facts this ADR rests on
+  are repeated below.
 
 ## Context
 
@@ -106,6 +108,38 @@ escape the sandbox"), so a sandboxed command sees no process outside the sandbox
   `hc run` began in the caller's folder and read a variable set in the caller as unset; with the
   command prefixed by `env LANES_PROBE=via-env`, it read `via-env`.
 
+### One person, several accounts
+
+The owner works under three Claude accounts and two GitHub accounts, and on 2026-12-16 moved from
+switching them for the whole machine (`claude auth logout` then `login`, `gh auth switch`,
+`git config --global user.email`) to terminals that use different accounts side by side. What that
+showed:
+
+- Claude Code keeps one configuration folder per account, chosen with `CLAUDE_CONFIG_DIR`. A new
+  folder starts with its own login and nothing else: the person's settings, user `CLAUDE.md`,
+  skills, MCP servers, marketplaces and plugins have to be put there. The folder also holds what
+  the account brings: plugins and skills synced from claude.ai (`plugins/synced`,
+  `skills/synced`), its organization's settings and policy limits, and its own record of trusted
+  folders, so a project's permission rules are ignored until that account trusts the project.
+  Plugins went in with `claude plugin marketplace add` and `claude plugin install`, per folder:
+  Claude Code clears unused versions from each folder's plugin cache, so two folders cannot safely
+  share one cache.
+- A sign-in authorizes the claude.ai account the browser is signed in to. `claude auth login
+  --email <address> --sso` for one account, run while the browser was signed in to another,
+  printed "Login successful" and stored the other account. Only `claude auth status` afterwards
+  showed it.
+- gh reads its accounts from `GH_CONFIG_DIR` (`gh help environment`). A folder whose `hosts.yml`
+  names only the second GitHub account used the token gh already held for that account in the
+  macOS Keychain, with no new sign-in (gh 2.107.0).
+- Git can follow the repository instead of the terminal. A `url.<base>.insteadOf` rewrite gives an
+  organization's remotes the account's user name, and git's credential configuration for
+  `https://<user>@github.com` answers with that account's token. An `includeIf
+  "hasconfig:remote.*.url:<pattern>"` includes a file that sets `user.email` for repositories whose
+  remote matches; `/**` matches several path components (git 2.54's manual). Measured with the
+  personal account active in gh: `git ls-remote` on one of the organization's repositories failed
+  "Repository not found" without the rewrite, passed with it, and failed again once the rewrite
+  was taken out. Every other repository, a lane's worktree included, kept the personal identity.
+
 ## Decision
 
 ### `bmad-lanes start`
@@ -139,7 +173,7 @@ nothing: it prints the command with the port the lane would get, which is derive
 ### The session's command
 
 ```
-env [CLAUDE_CONFIG_DIR=<the caller's>] LANES_PORT=<port> \
+env [CLAUDE_CONFIG_DIR=<the caller's>] [GH_CONFIG_DIR=<the caller's>] LANES_PORT=<port> \
   claude -n "<lane> · ticket <ticket>" [--permission-mode auto] --settings '<the lane policy>' \
   "/bmad-build-auto ticket <ticket>"
 ```
@@ -150,6 +184,10 @@ env [CLAUDE_CONFIG_DIR=<the caller's>] LANES_PORT=<port> \
   that shell's Claude account. A person with several accounts gives each its own configuration
   folder, as Claude Code's documentation describes, and runs `start` from a shell set to the
   account the project belongs to. Each folder needs the `lanes` plugin installed at user scope.
+- `GH_CONFIG_DIR` likewise, so that `land`, which asks `gh auth token` when no token is set
+  (`src/github.ts`), and git's gh credential helper act as the caller's GitHub account. Only the
+  variables named here cross to the lane. `start` never puts a token on the command line or in
+  the environment: on macOS other processes can read both (sandbox-runtime #160).
 - `LANES_PORT` is the claim's `lane.port`. The port rule in `rules.toml` and in the Lanes section
   of AGENTS.md becomes: `LANES_PORT` when it is set, else `lane.port` in the output of
   `.lanes/lanes heartbeat`.
@@ -169,6 +207,34 @@ guess from the terminal it runs in.
 | `iterm`, `terminal` | a new tab of iTerm2 or Terminal through `osascript`, running `cd <worktree> && <command>`; macOS only |
 | `bg` | `claude --bg` with the same arguments, run in the worktree; `start` prints the id `claude attach` takes |
 | `none` | `start` prints the folder and the command, for a person to run |
+
+### Accounts, and `/lanes:accounts`
+
+A lane runs as the Claude account and the GitHub account of the shell that ran `start`. bmad-lanes
+does not manage accounts, but a lane is only as right as the accounts it inherits, so the plugin
+gains a skill, `/lanes:accounts`, and the README a section, "Several accounts", that say how to set
+them up:
+
+- Claude: one configuration folder per account, and a shell alias per account that sets
+  `CLAUDE_CONFIG_DIR`, with `GH_CONFIG_DIR` where the account has its own GitHub account. Each
+  folder is signed in once, with the browser already signed in to that account, and checked with
+  `claude auth status`. The person's setup is copied in: marketplaces and plugins installed with
+  `claude plugin` commands, `settings.json` copied, the user `CLAUDE.md` and skills linked, MCP
+  servers added. Each project is trusted once per account.
+- GitHub: one gh configuration folder per GitHub account, chosen with `GH_CONFIG_DIR`, never
+  `gh auth switch`. For each organization whose repositories belong to an account other than the
+  default, a `url.insteadOf` rewrite to that account's user name with a credential helper for it,
+  and an `includeIf "hasconfig:remote.*.url:..."` that sets the commit email.
+- A check per account, run in one of its projects: the Claude account, gh's active account, the
+  repository's commit email, whether its remote answers, the plugins enabled, and whether the user
+  instructions load.
+
+Claude may invoke this skill, because it changes nothing on its own. It shows each change to the
+person's shell and git configuration and makes it only when the person agrees, backs each file up
+first, prints no token, and changes nothing for the whole machine (no `gh auth switch`, no
+`git config --global user.email`). Copying a personal setup into a client's account folder carries
+the person's MCP servers and plugins with it, some of which send queries to third parties, so the
+skill lists those before copying and the person can leave them out.
 
 ### The lane policy
 
@@ -284,20 +350,23 @@ environment. The tests check that:
 
 - a refused or unreachable claim opens nothing and exits with lanes' code;
 - a lane holding another ticket is refused before any claim;
-- each terminal kind gets its command line, with `LANES_PORT` and `CLAUDE_CONFIG_DIR` set through
-  `env`;
+- each terminal kind gets its command line, with `LANES_PORT`, `CLAUDE_CONFIG_DIR` and
+  `GH_CONFIG_DIR` set through `env`, and no other variable of the caller's;
 - the policy passed with `--settings` is the one above;
 - a terminal that fails leaves the claim and prints the command;
 - `--loop` refuses while the lane holds a claim;
 - `--dry-run` writes no claim;
-- `/lanes:start` sets `disable-model-invocation` (the plugin's validator already runs in the suite).
+- `/lanes:start` sets `disable-model-invocation`, and both new skills pass the plugin's validator,
+  which already runs in the suite.
 
 ## Measurements before acceptance
 
 - S1, a lane's needs under the policy: the write paths and hosts it needs for a claim, a renewal,
   `uv run` of `tickets.py`, a commit in a linked worktree, the claim pushes and `land`; whether a
   project's `allowedDomains` add to the policy's; whether `disableBypassPermissionsMode` holds from
-  `--settings`; and whether `blockReadsOutsideWorkingDirectories` leaves a lane working. Proposed
+  `--settings`; whether `blockReadsOutsideWorkingDirectories` leaves a lane working; and whether
+  an organization account's managed settings or policy limits, which rank above `--settings`,
+  change the policy, and how gh in the sandbox reaches a token kept in the Keychain. Proposed
   as the lanes-todo ticket for a test workflow, built in a lane started by hand the way `start`
   would start it.
 - S2, process information on macOS 27.2.1 under the policy: how many of the user's other processes
@@ -315,8 +384,9 @@ environment. The tests check that:
 - A lane starts with one command, and a refusal stays in the shell that asked for it.
 - A lane's commands that need another host or another path fail instead of prompting. The project
   adds the host or path to its own settings.
-- A person who works under several Claude accounts moves from logging out and in to one
-  configuration folder per account, and installs the `lanes` plugin in each.
+- A person who works under several Claude or GitHub accounts moves from switching them for the
+  whole machine to one configuration folder per account, with the `lanes` plugin installed in each
+  Claude folder. bmad-lanes ships the guidance, not the configuration.
 - Lanes on one Claude account share that account's usage windows, so four lanes reach a limit
   about four times as fast as one. A lane that hits a limit stops until the window resets. It
   makes no tool calls meanwhile, so the plugin's hook renews nothing, and its agent claim lapses 30
@@ -347,7 +417,11 @@ environment. The tests check that:
 | guessing the terminal from the environment | rejected: an explicit setting behaves the same in Herdr, Ghostty, tmux and over SSH |
 | relying on the terminal to pass the environment on | rejected: measured, tmux and Herdr give their server's |
 | `--loop` workers as headless `claude` processes | rejected: from inside the lane policy a new `claude` process cannot write its configuration folder or reach the API |
-| choosing the account per project in a file | deferred: the shell's `CLAUDE_CONFIG_DIR` is enough so far |
+| choosing the account per project in a file | deferred: the shell's `CLAUDE_CONFIG_DIR` and `GH_CONFIG_DIR` are enough so far |
+| `gh auth switch`, or `claude auth logout` and `login`, per account | rejected: either changes the account for every terminal at once |
+| a GitHub token passed to the lane in `GH_TOKEN` | rejected: on macOS other processes can read a process's environment; `GH_CONFIG_DIR` names a folder, and gh reads the token from the Keychain |
+| one plugin folder shared by every account's folder | rejected: each folder clears its own unused plugin versions, and `synced` holds each account's own plugins |
+| a `bmad-lanes accounts` command that writes the configuration | deferred: shell and git configuration are the person's files; the skill proposes each change and the person approves it |
 | `/lanes:start` that Claude may call on its own | rejected: each lane draws on the account's usage and works under the owner's GitHub account, so starting one is the person's decision |
 
 ## Questions for the owner
