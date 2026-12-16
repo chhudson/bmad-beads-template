@@ -114,18 +114,25 @@ function lost(mine: StoredClaim, cur: StoredClaim | undefined): Refused {
  * lost. Moved by this lane is still this lane's: a lane's agent and its session's background
  * renewal can both write, and the one that read first then finds the other's commit on the ref.
  * That commit is adopted as this lane's own.
+ *
+ * A `landing` claim whose ticket is built on main has ended, and is no-claim too (ADR 0006). The
+ * lane keeps its record, so the answer follows main: a landing reverted there is the lane's again.
  */
 async function heldByMe(lane: Lane): Promise<StoredClaim> {
   const mine = await readMine(lane);
   if (!mine || mine.state === "released") throw new Refused("no-claim", "this lane holds no claim");
   await sync(lane);
   const cur = (await readAll(lane)).find((c) => c.ref === mine.ref);
-  if (cur && cur.sha === mine.sha) return mine;
-  if (cur && cur.lane === lane.id && cur.state !== "released") {
+  let held: StoredClaim;
+  if (cur && cur.sha === mine.sha) held = mine;
+  else if (cur && cur.lane === lane.id && cur.state !== "released") {
     await setMine(lane, cur.sha);
-    return cur;
+    held = cur;
+  } else throw lost(mine, cur);
+  if (held.state === "landing" && (await landedOnMain(lane, await mainSha(lane), [held.initiative])).has(`${held.initiative}/${held.ticket}`)) {
+    throw new Refused("no-claim", `this lane's claim on ${held.initiative} ${held.ticket} has landed on origin/main, so the lane holds no claim now`);
   }
-  throw lost(mine, cur);
+  return held;
 }
 
 /**
@@ -322,7 +329,7 @@ export async function heartbeat(cwd: string, opts: { ttl?: number | undefined })
   });
   const v = view(rec, false, Date.now());
   if (!v) throw new Failed("error", "a renewed claim has no view");
-  return { ok: true, verb: "heartbeat", claim: v, renewed: written };
+  return { ok: true, verb: "heartbeat", claim: v, renewed: written, lane: { id: lane.id, port: rec.port } };
 }
 
 export async function release(cwd: string): Promise<ReleaseOutput> {

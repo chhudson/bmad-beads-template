@@ -112,6 +112,7 @@ test("claims: heartbeat renews only once a third of the lease has passed, never 
   // Just claimed: two-thirds of the lease is left, so there is nothing to renew and no push.
   const fresh = expectOk(await a.lanes("heartbeat"), "heartbeat");
   assert.equal(fresh.renewed, false, "a fresh claim is not renewed");
+  assert.deepEqual(fresh.lane, claimed.lane, "heartbeat names the lane and its port, as claim does (ADR 0006)");
   assert.equal(fresh.claim.state, "held");
   assert.equal(fresh.claim.expires, claimed.claim.expires, "the claim is left as it was");
   assert.equal(fresh.claim.generation, claimed.claim.generation);
@@ -144,6 +145,32 @@ test("claims: heartbeat renews only once a third of the lease has passed, never 
   assert.equal(landing.claim.state, "landing");
   assert.equal(landing.renewed, false, "a landing claim is never renewed");
   assert.equal(await renewals(), 2);
+});
+
+test("claims: once its ticket has landed, a lane holds nothing: heartbeat, land and release answer no-claim, following main", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  expectOk(await a.lanes("claim", T.contract), "claim");
+  await a.build(T.contract, { "app/pricing.ts": 'export const currency = "USD";\n' });
+  expectOk(await a.lanes("land"), "land");
+  assert.equal(expectOk(await a.lanes("heartbeat"), "heartbeat").claim.state, "landing", "waiting to land, the lane still holds it");
+
+  // Step 12's F12: after the merge, heartbeat went on answering with the claim as landing.
+  const landed = await w.merge(BRANCH[T.contract]);
+  expectRefused(await a.lanes("heartbeat"), "heartbeat", "no-claim");
+  expectRefused(await a.lanes("land"), "land", "no-claim");
+  expectRefused(await a.lanes("release"), "release", "no-claim");
+
+  // The answer follows main: a landing reverted there is the lane's again, until it lands again.
+  const reverted = await w.revert(landed);
+  assert.equal(expectOk(await a.lanes("heartbeat"), "heartbeat").claim.state, "landing", "reverted on main: still the lane's");
+  await w.revert(reverted);
+  expectRefused(await a.lanes("heartbeat"), "heartbeat", "no-claim");
+
+  // Holding nothing, the lane claims the ticket the landing made ready.
+  expectOk(await a.lanes("claim", T.rules), "claim");
+  assert.equal(expectOk(await a.lanes("heartbeat"), "heartbeat").claim.ticket, T.rules);
 });
 
 test("claims: a lane that holds nothing has nothing to renew, release or land", TIMEOUT, async (t) => {

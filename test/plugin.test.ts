@@ -237,6 +237,20 @@ test("session-start hook: with no claim, points a lane at ready and the main che
   assert.match((await hook("session-start", w.owner.dir, hookEnv(w))).stdout, /main checkout[\s\S]*bmad-lanes lane <name>/);
 });
 
+test("session-start hook: once the lane's ticket has landed, says the lane holds no ticket", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  expectOk(await a.lanes("claim", T.totals), "claim");
+  await a.build(T.totals, { "app/cart.ts": 'export const cartLabel = "Cart (totals)";\n' });
+  expectOk(await a.lanes("land"), "land");
+  await w.merge(BRANCH[T.totals]);
+  // Step 12's F12: the hook told both lanes they held a ticket whose pull request "waits for review".
+  const r = await hook("session-start", a.dir, hookEnv(w));
+  assert.match(r.stdout, /holds no ticket/);
+  assert.doesNotMatch(r.stdout, /waits for review/);
+});
+
 test("session-start hook: says so when another lane took the claim over", TIMEOUT, async (t) => {
   const w = await World.create();
   t.after(() => w.dispose());

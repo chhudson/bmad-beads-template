@@ -132,10 +132,15 @@ export function checkOutput(verb: Verb, x: unknown): void {
       }
       return;
     }
-    case "heartbeat":
+    case "heartbeat": {
       checkClaim(o["claim"], "heartbeat.claim");
       bool(o["renewed"], "heartbeat.renewed");
+      const lane = obj(o["lane"], "heartbeat.lane");
+      laneId(lane["id"], "heartbeat.lane.id");
+      const port = int(lane["port"], "heartbeat.lane.port", 1024);
+      if (port > 65535) fail("heartbeat.lane.port", "a port <= 65535", port);
       return;
+    }
     case "release":
       checkTicketRef(o["released"], "release.released");
       int(obj(o["released"], "release.released")["generation"], "release.released.generation", 1);

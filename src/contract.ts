@@ -80,7 +80,7 @@ export type RefusalReason =
   | "not-ready"
   /** This lane held the claim, but it was taken over or released since. */
   | "lost"
-  /** This lane holds no claim to act on. */
+  /** This lane holds no claim to act on, or its claim's ticket has landed on `origin/main` (ADR 0006). */
   | "no-claim"
   /** BMAD marks the ticket `hitl`, so only a claim made with `--human` may take it. */
   | "needs-human"
@@ -215,6 +215,8 @@ export interface ClaimOutput extends Success<"claim"> {
 
 export interface HeartbeatOutput extends Success<"heartbeat"> {
   claim: Claim;
+  /** This lane and its port, as `claim` returns them, so a build in any session can read the port. */
+  lane: Lane;
   /**
    * True when this call wrote a renewal; false when the claim had two-thirds of its lease or more
    * left, or is `landing`, which does not lapse, and the call left it as it was.
