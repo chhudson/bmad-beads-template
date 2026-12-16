@@ -240,6 +240,14 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
   const refused = changes.filter((c) => c.action === "refused");
   const result: InstallResult = { ok: refused.length === 0, version, root, dryRun: opts.dryRun, changes, notes };
   if (refused.length > 0) throw new InstallRefused(result);
+  // The manifest is a file to commit like the others, so the list names it too.
+  const manifestText = `${JSON.stringify({ bmadLanes: 1, version, owned } satisfies Manifest, null, 2)}\n`;
+  const manifestNow = existsSync(join(root, MANIFEST)) ? await readFile(join(root, MANIFEST), "utf8") : undefined;
+  changes.push({
+    path: MANIFEST,
+    action: manifestNow === undefined ? "create" : manifestNow === manifestText ? "unchanged" : "update",
+    detail: "what bmad-lanes wrote, so that update can tell its files from edits",
+  });
   if (!opts.dryRun) {
     for (const w of writes) {
       const abs = join(root, w.path);
@@ -247,9 +255,8 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
       await writeFile(abs, w.text);
       if (w.mode !== undefined) await chmod(abs, w.mode);
     }
-    const m: Manifest = { bmadLanes: 1, version, owned };
     await mkdir(dirname(join(root, MANIFEST)), { recursive: true });
-    await writeFile(join(root, MANIFEST), `${JSON.stringify(m, null, 2)}\n`);
+    await writeFile(join(root, MANIFEST), manifestText);
   }
   const wrote = changes.some((c) => c.action === "create" || c.action === "update");
   const hook = await ensureHook(root, opts.dryRun, version);
@@ -257,7 +264,7 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
   if (hook.note) notes.push(hook.note);
   if (!opts.dryRun && wrote) {
     notes.push(
-      `commit these files on a branch and land it through a pull request: the pre-push guard refuses pushes straight to main (\`git push --no-verify\` overrides it once). Once ${WORKFLOW} is on main, run \`npx bmad-lanes protect\` to make its check required`,
+      `commit these files on a branch and land it through a pull request: the pre-push guard refuses pushes straight to main (\`git push --no-verify\` overrides it once). Once ${WORKFLOW} is on main, run \`npx bmad-lanes@${version} protect\` to make its check required`,
     );
   }
   return result;

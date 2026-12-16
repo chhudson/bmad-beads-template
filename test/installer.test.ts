@@ -58,9 +58,12 @@ test("install: writes the workflow, the lanes command and an AGENTS.md section, 
     [RULES]: "create",
     [GITATTRIBUTES]: "create",
     [GITIGNORE]: "create",
+    [MANIFEST]: "create",
     [`(this clone's git folder)/${GUARD}`]: "create",
     "(this clone's hooks)/pre-push": "create",
   });
+  // The note pins protect to the release that wrote the files, as .lanes/lanes and the gate are.
+  assert.ok(r.json.notes?.some((n) => n.includes(`npx bmad-lanes@${VERSION} protect`)), JSON.stringify(r.json.notes));
 
   const workflow = await o.read(WORKFLOW);
   assert.ok(!workflow.includes("__LANES_VERSION__"), "the version is filled in");
