@@ -180,10 +180,18 @@ env [CLAUDE_CONFIG_DIR=<the caller's>] [GH_CONFIG_DIR=<the caller's>] LANES_PORT
 
 - The variables are set on the command line through `env`, never by inheritance, because tmux and
   Herdr give a new terminal their server's environment.
-- `CLAUDE_CONFIG_DIR` is passed when the shell that ran `start` has it set, so a lane runs under
-  that shell's Claude account. A person with several accounts gives each its own configuration
-  folder, as Claude Code's documentation describes, and runs `start` from a shell set to the
-  account the project belongs to. Each folder needs the `lanes` plugin installed at user scope.
+- `CLAUDE_CONFIG_DIR` is passed when the environment `start` runs in has it set, so a lane runs
+  under that environment's Claude account. A person with several accounts gives each its own
+  configuration folder, as Claude Code's documentation describes. The environment is the Claude
+  session that `/lanes:start` runs in, which a per-account alias such as
+  `CLAUDE_CONFIG_DIR=<folder> claude` sets, or a terminal where the person exported the variable.
+  An alias that sets it for `claude` alone does not set it for a `start` typed beside it in the
+  same terminal, so that lane would run as the default account. Each folder needs the `lanes`
+  plugin installed at user scope.
+- Before it claims or opens anything, `start` prints the configuration folders it will pass and
+  the Claude account and GitHub account they resolve to (`claude auth status` and
+  `gh auth status --active` under those variables). `--dry-run` prints the same, and `--json`
+  carries both accounts.
 - `GH_CONFIG_DIR` likewise, so that `land`, which asks `gh auth token` when no token is set
   (`src/github.ts`), and git's gh credential helper act as the caller's GitHub account. Only the
   variables named here cross to the lane. `start` never puts a token on the command line or in
@@ -192,7 +200,9 @@ env [CLAUDE_CONFIG_DIR=<the caller's>] [GH_CONFIG_DIR=<the caller's>] LANES_PORT
   of AGENTS.md becomes: `LANES_PORT` when it is set, else `lane.port` in the output of
   `.lanes/lanes heartbeat`.
 - `--auto` runs in `auto` mode. `--human` passes no permission mode, so the person's own default
-  applies and the person approves what the classifier would.
+  applies. For a person whose default is `auto`, as the owner's is, a `--human` lane runs in auto
+  mode too, with the person watching and answering; for anyone else, the person approves what the
+  classifier would.
 - Both run with the lane policy.
 
 ### The terminal
@@ -202,7 +212,7 @@ guess from the terminal it runs in.
 
 | kind | how the session opens |
 |---|---|
-| `herdr` | `hc run --bg --no-parent --cwd <worktree> --name <the lane's name, as Herdr's rules allow> --label lane=<lane> --label ticket=<ticket> -- <command>` |
+| `herdr` | `hc run --bg --no-parent --cwd <worktree> --name <lane>-<ticket> --label lane=<lane> --label ticket=<ticket> -- <command>`; the name lowercased, any character Herdr does not allow replaced with `-`, and cut to 32, so that two lanes, or one lane's successive tickets, never ask for a name a live terminal holds |
 | `tmux` | a new window, `tmux new-window -c <worktree> -n "<lane> · <ticket>" <command>`, in the current tmux session, or in a detached session `lanes` when `start` runs outside tmux |
 | `iterm`, `terminal` | a new tab of iTerm2 or Terminal through `osascript`, running `cd <worktree> && <command>`; macOS only |
 | `bg` | `claude --bg` with the same arguments, run in the worktree; `start` prints the id `claude attach` takes |
@@ -225,6 +235,9 @@ them up:
   `gh auth switch`. For each organization whose repositories belong to an account other than the
   default, a `url.insteadOf` rewrite to that account's user name with a credential helper for it,
   and an `includeIf "hasconfig:remote.*.url:..."` that sets the commit email.
+- A command per account, `use-<account>`, that exports both `CLAUDE_CONFIG_DIR` and
+  `GH_CONFIG_DIR` for the current terminal, as a `gh-<account>` command does for gh alone, so that
+  `start` typed there runs its lane under that account.
 - A check per account, run in one of its projects: the Claude account, gh's active account, the
   repository's commit email, whether its remote answers, the plugins enabled, and whether the user
   instructions load.
@@ -286,13 +299,24 @@ What it does not bound:
   (sandbox-runtime #160 and #811, open). The sandbox does stop `ps`, `top` and `pgrep`, the path by
   which tokens reached a transcript in the field test; the system call takes a program written to
   make it. Permission rules cannot close this, since they match a command as written. On Linux, the
-  sandbox's PID namespace hides other processes. A project that cannot accept this on macOS runs
-  its lanes as a separate macOS user, or in a Linux container or virtual machine. bmad-lanes builds
-  neither.
+  sandbox's PID namespace hides other processes. The owner accepts this on macOS, and README and
+  SECURITY.md document it (decided 2026-12-16). A project that cannot accept it runs its lanes as a
+  separate macOS user, or in a Linux container or virtual machine. bmad-lanes builds neither.
+- The main checkout's `.git`, which the policy lets commands write because a linked worktree's
+  commits are written there. Claude Code's docs warn that a sandboxed command that can write a
+  repository's `.git` can plant files that git later runs outside the sandbox, for the person,
+  Claude Code or CI [sandbox-reference, "Git data written inside the sandbox"]. Writes to
+  `.git/hooks` and `.git/config` already fail in the sandbox; the rest of `.git` does not. S1
+  checks how far the policy can narrow these writes, to the object store and the lane's own refs
+  and worktree folder, without breaking a commit.
 - GitHub. A lane needs the owner's GitHub credentials to claim and to land, and git's and gh's stay
   readable in the sandbox. With them a lane can do whatever the owner's account can, such as merge
   a pull request, or change main's ruleset when the owner is an admin. The rule that agents never
   merge (ADR 0001) is what stops that. Only a separate GitHub identity for agents would bound it.
+  That identity stays deferred, as ADR 0001 decided, although `--auto` and `--loop` are the
+  unattended agents its condition names: the owner is the only person who merges, and the rule
+  holds. The owner revisits it before `--loop` runs unattended overnight, or when a second person
+  joins a project (decided 2026-12-16).
 
 README and SECURITY.md say this in these terms.
 
@@ -348,6 +372,8 @@ The suite puts stubs of `claude`, `hc`, `tmux` and `osascript` on `PATH` before 
 so no test opens a real session or terminal. Each stub records its arguments, folder and
 environment. The tests check that:
 
+- `start` prints the configuration folders and accounts it will use before it claims, and
+  `--dry-run` prints them too;
 - a refused or unreachable claim opens nothing and exits with lanes' code;
 - a lane holding another ticket is refused before any claim;
 - each terminal kind gets its command line, with `LANES_PORT`, `CLAUDE_CONFIG_DIR` and
@@ -366,9 +392,10 @@ environment. The tests check that:
   project's `allowedDomains` add to the policy's; whether `disableBypassPermissionsMode` holds from
   `--settings`; whether `blockReadsOutsideWorkingDirectories` leaves a lane working; and whether
   an organization account's managed settings or policy limits, which rank above `--settings`,
-  change the policy, and how gh in the sandbox reaches a token kept in the Keychain. Proposed
-  as the lanes-todo ticket for a test workflow, built in a lane started by hand the way `start`
-  would start it.
+  change the policy; how gh in the sandbox reaches a token kept in the Keychain; and how far the
+  writes to the main checkout's `.git` can be narrowed. Measured on the lanes-todo ticket for a
+  test workflow, planned through BMAD and built in a lane started by hand the way `start` would
+  start it (decided 2026-12-16).
 - S2, process information on macOS 27.2.1 under the policy: how many of the user's other processes
   a sandboxed command can read with `sysctl(KERN_PROCARGS2)`, and whether `ps` and `pgrep` fail.
   The probe prints counts and exit codes only, never what it read.
@@ -393,7 +420,10 @@ environment. The tests check that:
   minutes after the last renewal; another lane may then take the ticket.
 - On macOS a lane can still read other processes' arguments and environment through a system call,
   until sandbox-runtime #160 is fixed or the lane runs as another user or in a container.
-- A lane holds the owner's GitHub credentials. Merging stays the owner's by rule, as in ADR 0001.
+- A lane holds the owner's GitHub credentials. Merging stays the owner's by rule, as in ADR 0001,
+  and a separate identity for agents waits until before `--loop` runs unattended overnight or a
+  second person joins.
+- A lane writes the main checkout's `.git`, which the sandbox does not fully protect.
 - `start` runs on macOS and Linux, and on Windows only inside WSL2, where Claude Code's sandbox
   runs. `iterm` and `terminal` are macOS only.
 - bmad-lanes now writes command lines for programs it does not own: Claude Code, `hc`, tmux and
@@ -424,12 +454,14 @@ environment. The tests check that:
 | a `bmad-lanes accounts` command that writes the configuration | deferred: shell and git configuration are the person's files; the skill proposes each change and the person approves it |
 | `/lanes:start` that Claude may call on its own | rejected: each lane draws on the account's usage and works under the owner's GitHub account, so starting one is the person's decision |
 
-## Questions for the owner
+## Settled with the owner (2026-12-16)
 
-1. Process information on macOS: accept it and document it, as above, or refuse `--auto` on macOS
-   unless the lane runs as another user or in a container?
-2. GitHub identity: ADR 0001 defers a separate identity for agents until "a second person or an
-   unattended agent joins a project". `--auto` and `--loop` are unattended agents. Keep it
-   deferred and say so here, or give it its own ADR?
-3. S1: measure it by building lanes-todo's test-workflow ticket in a lane started by hand the way
-   `start` would start it?
+1. Process information on macOS: accepted and documented, not a reason to refuse `--auto` there
+   ("What bounds a lane").
+2. A separate GitHub identity for agents: stays deferred, revisited before `--loop` runs
+   unattended overnight or when a second person joins ("What bounds a lane").
+3. S1: measured on lanes-todo's test-workflow ticket, built in a lane started by hand the way
+   `start` would start it ("Measurements before acceptance").
+4. From the review: `start` reports the accounts it will use; `/lanes:accounts` adds a
+   `use-<account>` command per terminal; `--human` under an `auto` default is stated; Herdr
+   terminals are named after lane and ticket; the main checkout's `.git` is listed as not bounded.
