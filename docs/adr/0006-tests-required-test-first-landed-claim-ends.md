@@ -1,6 +1,6 @@
 # ADR 0006: tests are a required check, test-first is a project rule, and a landed claim ends
 
-- Status: accepted (2026-12-16)
+- Status: accepted (2026-12-16); amended by [ADR 0007](0007-lane-launcher-and-what-bounds-a-lane.md)
 - Amends: ADR 0001, "Landing and review" (the three required checks); ADR 0002, "The contract" and
   "The claim lifecycle" (what `heartbeat`, `release` and `land` answer once a claim's ticket has
   landed, and what `heartbeat` returns)

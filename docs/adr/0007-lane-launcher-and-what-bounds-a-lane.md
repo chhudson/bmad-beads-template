@@ -1,6 +1,6 @@
 # ADR 0007: a lane launcher, `bmad-lanes start`, and what bounds a lane
 
-- Status: proposed (2026-12-16)
+- Status: accepted (2026-12-16)
 - Amends: ADR 0001, "Lanes" (a person starts a lane with one command, which claims before any
   session opens); ADR 0006, "Alternatives considered" (the lane's port as an environment variable,
   which ADR 0006 deferred to a launcher)
@@ -385,7 +385,10 @@ environment. The tests check that:
 - `/lanes:start` sets `disable-model-invocation`, and both new skills pass the plugin's validator,
   which already runs in the suite.
 
-## Measurements before acceptance
+## Measurements
+
+The owner accepted this ADR on 2026-12-16, before these ran. Each runs before the part of `start`
+it informs is built, and a result that contradicts a decision above goes back to the owner.
 
 - S1, a lane's needs under the policy: the write paths and hosts it needs for a claim, a renewal,
   `uv run` of `tickets.py`, a commit in a linked worktree, the claim pushes and `land`; whether a
@@ -461,7 +464,7 @@ environment. The tests check that:
 2. A separate GitHub identity for agents: stays deferred, revisited before `--loop` runs
    unattended overnight or when a second person joins ("What bounds a lane").
 3. S1: measured on lanes-todo's test-workflow ticket, built in a lane started by hand the way
-   `start` would start it ("Measurements before acceptance").
+   `start` would start it ("Measurements").
 4. From the review: `start` reports the accounts it will use; `/lanes:accounts` adds a
    `use-<account>` command per terminal; `--human` under an `auto` default is stated; Herdr
    terminals are named after lane and ticket; the main checkout's `.git` is listed as not bounded.
