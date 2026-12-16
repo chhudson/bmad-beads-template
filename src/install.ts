@@ -173,7 +173,11 @@ export async function install(cwd: string, opts: InstallOptions): Promise<Instal
   const root = top.stdout.trim();
   if (top.code !== 0 || !root) throw new Failed("error", `not inside a git repository: ${cwd}`);
   if (!existsSync(join(root, TICKETS_PY))) {
-    throw new Failed("error", `BMAD 7 is not set up in ${root}: install it first (npx bmad-method install), then run bmad-lanes again`);
+    // BMAD's installer only copies its skills; `_bmad/`, tickets.py included, comes from its setup.
+    throw new Failed(
+      "error",
+      `BMAD 7 is not set up in ${root}: install it (npx bmad-method install), set it up (start your coding agent and say "bmad setup"), then run bmad-lanes again`,
+    );
   }
   for (const path of [WORKFLOW, COMMAND, AGENTS, RULES, GITATTRIBUTES, GITIGNORE, MANIFEST]) await noSymlinks(root, path);
   const manifest = await readManifest(root);

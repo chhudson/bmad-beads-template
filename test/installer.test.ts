@@ -162,6 +162,10 @@ test("install: refuses without BMAD 7, and --dry-run writes nothing", TIMEOUT, a
   const r = await run(process.execPath, [join(REPO_ROOT, "src", "bmad-lanes.ts"), "install", "--json"], { cwd: plain, env: w.env });
   assert.equal(r.code, 1);
   assert.match(r.stdout, /BMAD 7 is not set up/);
+  // BMAD's installer copies its skills; `_bmad/` and tickets.py come from its setup step, so the
+  // message names both (release checklist step 12, where rerunning the installer changed nothing).
+  assert.match(r.stdout, /npx bmad-method install/);
+  assert.match(r.stdout, /bmad setup/);
 });
 
 test("install: notes when CLAUDE.md would hide AGENTS.md from Claude Code", TIMEOUT, async (t) => {
