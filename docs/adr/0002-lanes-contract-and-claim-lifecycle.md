@@ -1,6 +1,6 @@
 # ADR 0002: the lanes contract and the claim lifecycle, as built
 
-- Status: accepted (2026-12-15); amended by [ADR 0003](0003-landing-claims-end-with-their-pull-request.md)
+- Status: accepted (2026-12-15); amended by [ADR 0003](0003-landing-claims-end-with-their-pull-request.md) and [ADR 0005](0005-heartbeat-rations-renewals-land-refuses-behind.md)
 - Amends: ADR 0001, sections "Claims", "Readiness", "The lanes command and its contract" and "Landing and review"
 - Evidence: the acceptance suite in `test/` (commits 83c614a and 2ed9590) and the `lanes` command that passes it (ccec694 and 2d266f5), on branch `v1`. Suite at 2d266f5: 27 pass, 0 fail, 2 todo.
 

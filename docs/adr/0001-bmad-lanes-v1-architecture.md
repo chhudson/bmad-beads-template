@@ -1,6 +1,6 @@
 # ADR 0001: v1.0 architecture of bmad-lanes
 
-- Status: accepted (2026-12-15); amended by [ADR 0002](0002-lanes-contract-and-claim-lifecycle.md) and [ADR 0004](0004-v0-updater-kept-off-v1-by-tag-shape.md)
+- Status: accepted (2026-12-15); amended by [ADR 0002](0002-lanes-contract-and-claim-lifecycle.md), [ADR 0004](0004-v0-updater-kept-off-v1-by-tag-shape.md) and [ADR 0005](0005-heartbeat-rations-renewals-land-refuses-behind.md)
 - Decides: issue #87, its open questions 1 to 5 and the rename
 - Evidence: the research comments on #87 ([review](https://github.com/chhudson/bmad-beads-template/issues/87#issuecomment-7721896491), [research summary](https://github.com/chhudson/bmad-beads-template/issues/87#issuecomment-7722359552), [hosts](https://github.com/chhudson/bmad-beads-template/issues/87#issuecomment-7722884668), [plan](https://github.com/chhudson/bmad-beads-template/issues/87#issuecomment-7722958034)) and the spike repository chhudson/bmad-v1-spikes at commit 027de19. That repository is private, so the results this ADR rests on are repeated below.
 

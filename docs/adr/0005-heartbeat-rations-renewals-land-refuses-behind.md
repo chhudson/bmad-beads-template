@@ -1,6 +1,6 @@
 # ADR 0005: heartbeat rations renewals, and land refuses a branch behind main
 
-- Status: proposed (2026-12-15)
+- Status: accepted (2026-12-15)
 - Amends: ADR 0001, "Consequences", the bullet on the push budget; ADR 0002, "The contract" (a
   refusal reason) and "The claim lifecycle" (when `heartbeat` writes)
 - Evidence: release checklist step 12, run 2026-12-15 with bmad-lanes 1.0.1 on
