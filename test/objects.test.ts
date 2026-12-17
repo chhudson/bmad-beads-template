@@ -84,6 +84,11 @@ test("objects: a symlink that points outside the snapshot is refused", async (t)
       target,
     );
   }
+  // Paths are resolved link by link: x/a -> ".." is plan, so b -> "x/a/../.." climbs past the snapshot,
+  // though on paper it lands in plan (security review of 9947d6c). A snapshot's links point down only.
+  const x = await rawTree(repo, [["120000", "a", await blob(repo, "..")]]);
+  const chain = await rawTree(repo, [["120000", "b", await blob(repo, "x/a/../..")], ["40000", "x", x]]);
+  await assert.rejects(extractChecked(await openLane(repo), await commitWithPlan(repo, chain), "plan", join(dest, "chain")), /points outside/);
   // One that stays inside is kept, as git archive would keep it.
   const inside = await rawTree(repo, [["100644", "a.txt", await blob(repo, "a\n")], ["120000", "link", await blob(repo, "a.txt")]]);
   await extractChecked(await openLane(repo), await commitWithPlan(repo, inside), "plan", join(dest, "ok"));

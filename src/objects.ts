@@ -11,14 +11,14 @@
  * A checked tree can still be one git would never write: in CI the gate extracts the plan folder
  * from a pull request's own branch, which anyone who can push makes. So no write leaves the folder
  * it extracts into. A tree that names an entry twice, compared as macOS compares names (case-folded
- * and normalized), is refused; a symlink must point inside the folder; and each file is created
+ * and normalized), is refused; a symlink may only point down from its own folder; and each file is created
  * with `wx`, which never follows a link already there (security review of 8c36dd9).
  */
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { Failed } from "./errors.ts";
 import type { Lane } from "./lane.ts";
 
@@ -146,10 +146,11 @@ export async function extractChecked(lane: Lane, commit: string, path: string, d
   for (const { entry, to } of files) {
     const content = one(blobs, entry.oid, "blob");
     if (entry.mode === "120000") {
+      // Down only: the kernel resolves a path link by link, so a ".." after another link can climb
+      // past the snapshot though the path, read as text, stays in it (security review of 9947d6c).
       const target = content.toString("utf8");
-      const lands = relative(top, resolve(dirname(to), target));
-      if (isAbsolute(target) || lands === "" || lands.startsWith("..") || isAbsolute(lands)) {
-        throw new Failed("error", `${relative(top, to)} in ${commit} is a symlink that points outside the snapshot, to ${target}`);
+      if (target === "" || isAbsolute(target) || target.split("/").includes("..")) {
+        throw new Failed("error", `${relative(top, to)} in ${commit} is a symlink that points outside its folder, to ${target}: a snapshot's symlinks may only point down`);
       }
       await symlink(target, to);
     } else {
