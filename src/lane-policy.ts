@@ -24,8 +24,12 @@ import { firstLine, run } from "./proc.ts";
 export const LANE_HOSTS = ["github.com", "api.github.com", "raw.githubusercontent.com", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"];
 
 /** In the main checkout's git folder: files a lane never writes, and folders it never writes in. */
-const GIT_FILES = ["config", "config.worktree", "HEAD", "index"];
-const GIT_FOLDERS = ["hooks", "info", "modules", "lanes"];
+const GIT_FILES = ["config", "config.worktree", "HEAD", "index", "commondir", "gitdir", "objects/info/alternates"];
+/**
+ * `remotes` and `branches` define remotes the old way; `rebase-merge`, `rebase-apply` and
+ * `sequencer` hold the main checkout's own operations in progress, whose todo lists can run commands.
+ */
+const GIT_FOLDERS = ["hooks", "info", "modules", "lanes", "remotes", "branches", "rebase-merge", "rebase-apply", "sequencer"];
 
 /** In each worktree's git folder, what points git at the clone's git folder, and so at a config. */
 const POINTERS = ["commondir", "gitdir", "config.worktree"];
@@ -39,8 +43,8 @@ export interface PolicyPaths {
   gitDir: string;
   /** The lane's worktree. */
   worktree: string;
-  /** The lane's own git folder, `<gitDir>/worktrees/<name>`. */
-  laneGitDir: string;
+  /** Every worktree's git folder, `<gitDir>/worktrees/<name>`, as the main checkout records them, the lane's own included. */
+  laneGitDirs: string[];
 }
 
 export interface LanePolicy {
@@ -63,9 +67,9 @@ export function lanePolicy(p: PolicyPaths): LanePolicy {
   const lane = bare(p.worktree);
   const files = [
     ...GIT_FILES.map((f) => `${git}/${f}`),
-    ...POINTERS.map((f) => `${bare(p.laneGitDir)}/${f}`),
-    // Other lanes' too. A wildcard works in denyWrite on macOS only; Claude Code's own protection
-    // of these files is what holds on Linux.
+    // Each worktree's by exact path, since Linux reads no wildcard in denyWrite; and by wildcard,
+    // which covers on macOS a lane made after this one started.
+    ...[...new Set(p.laneGitDirs.map(bare))].flatMap((d) => POINTERS.map((f) => `${d}/${f}`)),
     ...POINTERS.map((f) => `${git}/worktrees/*/${f}`),
     // The lane's `.git` file points git at its git folder; `.mcp.json` names servers Claude Code
     // runs outside the sandbox.

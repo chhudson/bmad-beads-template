@@ -159,7 +159,11 @@ bmad-lanes start <lane> --loop [--terminal <kind>] [--initiative <folder>] [--dr
 lane policy"); with an older pin it refuses and says to run `update` first. It runs npx from a
 folder of the user's own, `~/.cache/bmad-lanes/npx` as the plugin's hooks do, and changes into the
 worktree only for `lanes` itself, so that an `.npmrc` a lane left in its worktree cannot choose
-npm's registry for a run outside the sandbox.
+npm's registry for a run outside the sandbox. Before any git runs, it checks the pointers git would
+follow, reading them as files: the main checkout's git folder holds no `commondir`, and an existing
+lane's `.git` file, its record's `gitdir` and its `commondir` agree with the main checkout's record
+of the lane. Before 1.1.0 nothing kept a lane's agent from rewriting them, and git outside the
+sandbox would follow them to a config of the lane's choosing; `start` refuses when they disagree.
 
 `start` is a command of the installer, like `lane`, and runs in the main checkout. Its `lanes`
 calls run the version origin/main pins (its `.lanes/installed.json`, after a fetch), as
@@ -247,7 +251,7 @@ guess from the terminal it runs in.
 |---|---|
 | `herdr` | a new tab in the space the Herdr window shows, without moving the person there: `herdr-app do tab.new --name "<lane> · ticket <ticket>" --folder <worktree> --argv '<command as a JSON array>' --focus false`. S3 measured that a terminal started with `hc run --no-parent` lives in Herdr's core with no space or tab, so the window never shows it; `hc` "does not arrange windows" (`hc --skill`), and `herdr-app` does. When `herdr-app` reaches no window, the terminal cannot be opened |
 | `tmux` | a new window, `tmux new-window -c <worktree> -n "<lane> · <ticket>" <command>`, in the current tmux session, or in a detached session `lanes` when `start` runs outside tmux |
-| `iterm`, `terminal` | a new tab of iTerm2 or Terminal through `osascript`, running `cd <worktree> && <command>`; macOS only |
+| `iterm`, `terminal` | through `osascript`, macOS only: a new tab of iTerm2's front window (a new window when none is open), or a new Terminal window, since Terminal's `do script` makes no tab (its scripting dictionary); `cd <worktree> && <command>` is typed into the new shell |
 | `bg` | `claude --bg` with the same arguments, run in the worktree; `start` prints the id `claude attach` takes |
 | `none` | `start` prints the folder and the command, for a person to run |
 
@@ -326,23 +330,27 @@ lanes-todo needs none.
 The files and folders, with `<.git>` the main checkout's git folder, which a linked worktree's
 commands can otherwise write (S1), and `<lane>` the lane's worktree:
 
-- files: `<.git>/config`, `config.worktree`, `HEAD` and `index`; `commondir`, `gitdir` and
-  `config.worktree` in the lane's own `<.git>/worktrees/<name>`, and in every other worktree's
-  through `<.git>/worktrees/*/`; `<lane>/.git` and `<lane>/.mcp.json`;
-- folders: `<.git>/hooks`, `info`, `modules` and `lanes`, and `<lane>/.claude`.
+- files: `<.git>/config`, `config.worktree`, `HEAD`, `index`, `commondir`, `gitdir` and
+  `objects/info/alternates`; `commondir`, `gitdir` and `config.worktree` in every worktree's
+  `<.git>/worktrees/<name>`, the lane's own included, by exact path and through
+  `<.git>/worktrees/*/`; `<lane>/.git` and `<lane>/.mcp.json`;
+- folders: `<.git>/hooks`, `info`, `modules`, `lanes`, `remotes`, `branches`, `rebase-merge`,
+  `rebase-apply` and `sequencer`, and `<lane>/.claude`.
 
 Programs outside the sandbox read some of what a lane could write: git in the clone, the `lanes`
 that the plugin's hooks, `start` and the person run, and the next Claude Code session in the
 worktree. So a lane may not change the main checkout's configuration, hooks, `HEAD` or `index`;
 point git at another git folder, and so at another config, through a `.git` file, `commondir` or
-`gitdir`; write bmad-lanes' snapshot cache, `<.git>/lanes`, whose `tickets.py` `lanes` runs; or
+`gitdir`, the main checkout's own included; define remotes the old way, or leave the main checkout
+an operation in progress whose todo list runs commands; write bmad-lanes' snapshot cache, `<.git>/lanes`, whose `tickets.py` `lanes` runs; or
 change its Claude Code configuration, `.claude/` and `.mcp.json`, whose hooks and servers Claude
-Code runs outside the sandbox (security reviews of the build's first two commits, 2026-12-17).
+Code runs outside the sandbox (security reviews of the build's first three commits, 2026-12-17).
 `denyWrite` binds commands; the `Edit` deny rules bind Claude's own file tools, which run outside
 the sandbox. Claude Code applies `Edit` rules to sandboxed commands as well, so they name nothing
 git writes from the lane: a deny on the whole git folder stopped commits and fetches (measured).
 A wildcard works in `denyWrite` on macOS only, where it covers lanes made after this one started;
-on Linux Claude Code's own protection of those files is what holds.
+on Linux the exact paths cover the lanes that existed when it started, and Claude Code's own
+protection of those files the rest.
 Claude Code already refuses sandboxed commands' writes to `config`, `config.worktree`, `hooks`,
 the worktree's `.git` file, its `commondir` and `gitdir`, `.claude/` and `.mcp.json`; the policy
 names the ones in its reach as well, so that a change to that default does not open them. With the
@@ -484,6 +492,8 @@ environment. The tests check that:
 - `start` runs `lanes` at the version origin/main pins, also when the lane's own `.lanes/lanes`
   pins another, with npx started in the user's own folder and `lanes` in the lane;
 - `start` refuses an origin/main that pins a version older than 1.1.0;
+- `start` refuses a lane whose `.git` file or `commondir` disagrees with the main checkout's
+  record, and a main checkout whose git folder holds a `commondir`, before any git or `lanes` runs;
 - `lanes` works in a lane whose snapshot cache it cannot write, and writes nothing there;
 - the policy's write paths are the caches npm and uv report, not fixed paths;
 - `start` prints the configuration folders and accounts it will use before it claims, and
@@ -556,7 +566,7 @@ it informs is built, and a result that contradicts a decision above goes back to
     `HEAD` and `index`, all five refused writes, and a commit, a fetch, a dry-run push,
     `heartbeat`, `update-ref` and `worktree prune` in the lane still passed. The object store,
     refs, `packed-refs` and other lanes' worktree folders stay writable.
-- After the security reviews of the build's first two commits, 2026-12-17, in lane `a` with Claude Code
+- After the security reviews of the build's first three commits, 2026-12-17, in lane `a` with Claude Code
   2.1.351: Claude Code refused a sandboxed command's writes to the worktree's `.git` file, its
   `worktrees/a/commondir`, `gitdir` and `config.worktree`, a new folder under `worktrees/`, the
   lane's `.claude/settings*.json`, `.claude/skills`, `.claude/agents`, `.claude/commands` and
@@ -572,6 +582,8 @@ it informs is built, and a result that contradicts a decision above goes back to
   `FETCH_HEAD` in `worktrees/a/`, "Operation not permitted"), since Claude Code applies `Edit` rules
   to sandboxed commands. With the rules above, the commit, a fetch and a dry-run push passed, a
   write to `worktrees/a/commondir` was refused, and the Write tool was refused in `<.git>/info`.
+  With the list above, after the third review, the same git commands and `heartbeat` passed and a
+  `mkdir` under the main checkout's `.git/remotes` was refused.
 - S2, other processes on macOS, measured 2026-12-16 in the same probes (macOS 27.2.1, Claude Code
   2.1.348): `ps` could not run (`operation not permitted`) and `pgrep` failed (`sysmond service not
   found`). A Python probe tried `sysctl(KERN_PROCARGS2)` on every live process and counted

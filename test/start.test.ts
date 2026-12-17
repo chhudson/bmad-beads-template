@@ -6,8 +6,8 @@
  */
 
 import assert from "node:assert/strict";
-import { existsSync, realpathSync } from "node:fs";
-import { chmod, mkdir, readdir, rename, symlink } from "node:fs/promises";
+import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { chmod, cp, mkdir, readdir, rename, symlink, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { laneIdFor, portFor } from "../src/lane.ts";
@@ -85,14 +85,21 @@ function said(r: Started): string {
 }
 
 function expectedPolicy(x: Setup, lane: string): unknown {
+  // Every worktree's git folder the main checkout records, the lane's own included, by exact path
+  // (Linux reads no wildcard in denyWrite), and by wildcard for lanes made later (macOS).
+  const records = join(x.gitDir, "worktrees");
+  const lanes = new Set([...(existsSync(records) ? readdirSync(records) : []), basename(lane)]);
   const files = [
-    ...["config", "config.worktree", "HEAD", "index"].map((p) => join(x.gitDir, p)),
-    ...["commondir", "gitdir", "config.worktree"].map((p) => join(x.gitDir, "worktrees", basename(lane), p)),
-    ...["commondir", "gitdir", "config.worktree"].map((p) => join(x.gitDir, "worktrees", "*", p)),
+    ...["config", "config.worktree", "HEAD", "index", "commondir", "gitdir", "objects/info/alternates"].map((p) => join(x.gitDir, p)),
+    ...[...lanes].flatMap((l) => ["commondir", "gitdir", "config.worktree"].map((p) => join(records, l, p))),
+    ...["commondir", "gitdir", "config.worktree"].map((p) => join(records, "*", p)),
     join(lane, ".git"),
     join(lane, ".mcp.json"),
   ];
-  const folders = [...["hooks", "info", "modules", "lanes"].map((p) => join(x.gitDir, p)), join(lane, ".claude")];
+  const folders = [
+    ...["hooks", "info", "modules", "lanes", "remotes", "branches", "rebase-merge", "rebase-apply", "sequencer"].map((p) => join(x.gitDir, p)),
+    join(lane, ".claude"),
+  ];
   return {
     sandbox: {
       enabled: true,
@@ -545,6 +552,51 @@ test("start: the terminal comes from --terminal, else LANES_TERMINAL, else none;
   const kitty = await start(x, ["a", T.totals, "--terminal", "kitty", "--json"]);
   assert.match(String(kitty.json?.["message"]), /herdr, tmux, iterm, terminal, bg, none/);
 });
+
+test("start: refuses a lane whose git pointers disagree with the main checkout's records, and a main .git with a commondir", TIMEOUT, async (t) => {
+  // Before 1.1.0 nothing kept a lane's agent from rewriting these, and git outside the sandbox
+  // follows them to a config of the lane's choosing (security review of fea5a7c).
+  const x = await setup(t);
+  assert.equal((await start(x, ["a", T.totals])).code, 0);
+  const wt = worktree(x, "a");
+  const dotGit = join(wt, ".git");
+  const original = await (await import("node:fs/promises")).readFile(dotGit, "utf8");
+  const elsewhere = join(x.w.root, "elsewhere");
+  await cp(join(x.gitDir, "worktrees", "a"), elsewhere, { recursive: true });
+
+  const disagree = /git pointers of .* disagree with the main checkout's record/;
+  const cases: Array<[string, () => Promise<void>, () => Promise<void>, RegExp]> = [
+    ["the lane's .git file", () => writeFile(dotGit, `gitdir: ${elsewhere}\n`), () => writeFile(dotGit, original), disagree],
+    [
+      "the lane's commondir",
+      () => writeFile(join(x.gitDir, "worktrees", "a", "commondir"), `${join(x.w.root, "fake-common")}\n`),
+      () => writeFile(join(x.gitDir, "worktrees", "a", "commondir"), "../..\n"),
+      disagree,
+    ],
+    [
+      "a commondir in the main .git",
+      () => writeFile(join(x.gitDir, "commondir"), `${join(x.w.root, "fake-common")}\n`),
+      () => removeFile(join(x.gitDir, "commondir")),
+      /commondir exists, and git never writes one/,
+    ],
+  ];
+  for (const [what, plant, undo, why] of cases) {
+    await plant();
+    await x.s.reset();
+    const r = await start(x, ["a", T.totals, "--terminal", "herdr", "--json"]);
+    await undo();
+    assert.equal(r.code, 1, `${what}: ${said(r)}`);
+    assert.match(String(r.json?.["message"]), why, what);
+    assert.deepEqual(lanesCalls(x), [], `${what}: no lanes ran in the lane`);
+    assert.deepEqual(opened(x), [], what);
+  }
+  await x.s.reset();
+  assert.equal((await start(x, ["a", T.totals])).code, 0, "with the pointers put back, the lane starts again");
+});
+
+async function removeFile(path: string): Promise<void> {
+  await (await import("node:fs/promises")).rm(path, { force: true });
+}
 
 test("start: refuses a project whose origin/main pins a bmad-lanes older than 1.1.0", TIMEOUT, async (t) => {
   // A lane's rules (LANES_PORT, subagent workers) and its lanes' own snapshots under the policy come
