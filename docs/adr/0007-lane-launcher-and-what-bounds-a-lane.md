@@ -634,9 +634,19 @@ it informs is built, and a result that contradicts a decision above goes back to
   variable removed, printed `backgrounded · <id> · <name>` and the commands that take the id;
   `claude agents` recorded the lane's worktree as its folder, and its Bash `pwd` printed the lane,
   so it made no worktree of its own. A control run with those variables left in started and ran
-  there too: removing them is for the messaging token's sake, not needed to start. Still open: the
-  macOS Automation prompt `osascript` raises the first time, and whether `/lanes:start` can open a
-  terminal from a sandboxed session, which needs a release on npm and runs in the field test.
+  there too: removing them is for the messaging token's sake, not needed to start. Measured
+  2026-12-17 on macOS 27.2.1, with iTerm2 3.6.10 and Terminal 2.15, through `start`'s own
+  `openTerminal` run from a Claude Code session in Herdr, an `echo` in place of the session: the
+  first `iterm` run raised the Automation dialog, naming Herdr Core (`dev.herdr.core` 0.1.23, the
+  app that owns the shell, not Herdr.app or `claude`) as wanting to control iTerm. `osascript`
+  waited for the answer, 36 seconds, then opened the tab; it had also started iTerm, which was not
+  running. Later runs opened a tab in under half a second, with no dialog. With Herdr Core's switch
+  for iTerm turned off in System Settings › Privacy & Security › Automation, `osascript` failed in
+  0.2 seconds with no dialog: `31:47: execution error: Not authorized to send Apple events to
+  iTerm. (-1743)`. Terminal's first run also waited, 31 seconds, then opened a window; its second
+  took 0.25 seconds. So `start` now says where that switch is when `osascript` reports -1743. Not measured: refusing in the dialog itself, Terminal with its switch off, and how long
+  `osascript` waits when nobody answers. Still open: whether `/lanes:start` can open a terminal
+  from a sandboxed session, which needs a release on npm and runs in the field test.
 - S4, `--loop`: one ticket through the dev agent's loop with its worker as a subagent, under the
   policy. This one runs after the build, in the field test.
 

@@ -248,6 +248,11 @@ export interface RequiredCheck {
   context: string;
   /** The app whose check runs alone satisfy it. Unset: any source, a commit status posted by name included. */
   appId?: number;
+  /**
+   * Whether `appId` replaces the app the ruleset binds the check to now. Unset, a binding the
+   * ruleset has stays as it is, so that a rerun keeps a binding the owner made in GitHub's settings.
+   */
+  rebind?: boolean;
 }
 
 /** What a ruleset for main requires (ADR 0001, "Landing and review"). */
@@ -259,11 +264,43 @@ export interface MainRules {
 export const RULESET_NAME = "bmad-lanes: main";
 
 /**
+ * The apps each required check is bound to in a ruleset as GitHub returns it ("Get a repository
+ * ruleset"), by check name. A check required without an app is left out.
+ */
+export function boundChecks(ruleset: unknown): Map<string, number[]> {
+  const bound = new Map<string, number[]>();
+  const rules = (ruleset as { rules?: unknown } | null)?.rules;
+  if (!Array.isArray(rules)) return bound;
+  for (const rule of rules) {
+    const r = rule as { type?: unknown; parameters?: { required_status_checks?: unknown } } | null;
+    const checks = r?.type === "required_status_checks" ? r.parameters?.required_status_checks : undefined;
+    if (!Array.isArray(checks)) continue;
+    for (const check of checks) {
+      const c = check as { context?: unknown; integration_id?: unknown } | null;
+      const app = c?.integration_id;
+      if (typeof c?.context !== "string" || typeof app !== "number" || !Number.isSafeInteger(app) || app <= 0) continue;
+      const apps = bound.get(c.context) ?? [];
+      if (!apps.includes(app)) apps.push(app);
+      bound.set(c.context, apps);
+    }
+  }
+  return bound;
+}
+
+/**
  * The ruleset protecting main: pull requests required with no approvals (tier 1's honour system;
  * an author cannot approve their own), the checks passing on a branch that is up to date with
  * main (strict), main not deletable, and nobody, admins included, able to bypass it.
+ *
+ * `kept` holds the bindings the ruleset has now (`boundChecks`). A check bound there keeps its
+ * apps, unless it is to be rebound; otherwise it is bound to its `appId`, if it has one.
  */
-export function mainRuleset(rules: MainRules): Record<string, unknown> {
+export function mainRuleset(rules: MainRules, kept: ReadonlyMap<string, readonly number[]> = new Map()): Record<string, unknown> {
+  const required = rules.checks.flatMap((c) => {
+    const apps = c.rebind ? [] : (kept.get(c.context) ?? []);
+    if (apps.length > 0) return apps.map((app) => ({ context: c.context, integration_id: app }));
+    return c.appId === undefined ? [{ context: c.context }] : [{ context: c.context, integration_id: c.appId }];
+  });
   return {
     name: RULESET_NAME,
     target: "branch",
@@ -289,20 +326,25 @@ export function mainRuleset(rules: MainRules): Record<string, unknown> {
         type: "required_status_checks",
         parameters: {
           strict_required_status_checks_policy: true,
-          required_status_checks: rules.checks.map((c) => (c.appId === undefined ? { context: c.context } : { context: c.context, integration_id: c.appId })),
+          required_status_checks: required,
         },
       },
     ],
   };
 }
 
-/** Creates the main ruleset, or updates the one bmad-lanes made before. Returns its web address. */
+/**
+ * Creates the main ruleset, or updates the one bmad-lanes made before, keeping the apps its checks
+ * are bound to (`mainRuleset`). Returns its web address.
+ */
 export async function putMainRuleset(gh: GitHub, rules: MainRules): Promise<{ created: boolean; url: string }> {
   const base = `${gh.api}/repos/${gh.owner}/${gh.repo}/rulesets`;
   const list = await call(gh, "GET", `${base}?includes_parents=false&per_page=100`);
   if (!Array.isArray(list)) throw new Failed("error", "GitHub's ruleset list was not a list");
   const mine = list.find((r) => (r as { name?: unknown } | null)?.name === RULESET_NAME) as { id?: unknown } | undefined;
-  const body = mainRuleset(rules);
+  // The list does not carry a ruleset's rules: the ruleset itself does.
+  const kept = typeof mine?.id === "number" ? boundChecks(await call(gh, "GET", `${base}/${mine.id}`)) : new Map<string, number[]>();
+  const body = mainRuleset(rules, kept);
   const saved = (typeof mine?.id === "number"
     ? await call(gh, "PUT", `${base}/${mine.id}`, body)
     : await call(gh, "POST", base, body)) as { id?: unknown; _links?: { html?: { href?: unknown } | null } } | null;

@@ -67,10 +67,14 @@ agent's unattended loop, which claims each ticket itself; `--dry-run` prints wha
 `herdr` (a Herdr tab), `tmux` (a window in the current tmux session, or in a detached session
 `lanes`), `iterm` (an iTerm2 tab), `terminal` (a Terminal window), `bg` (`claude --bg`, which
 `claude attach` opens), or `none`, the default, which prints the command for you to run. The
-session gets the lane's port in `LANES_PORT` and runs under the lane policy, Claude Code's sandbox
-with the settings [SECURITY.md](SECURITY.md#what-bounds-a-lane) lists. There a command that needs a
-host other than GitHub, npm or PyPI fails: add the host to `sandbox.network.allowedDomains` in your
-own Claude user settings, since a project's `.claude/settings.json` cannot widen the policy.
+first time `iterm` or `terminal` runs, macOS asks whether the app your shell runs in, such as
+Herdr Core, may control iTerm or Terminal, and `start` waits for your answer. While that app's
+switch for it is off in System Settings › Privacy & Security › Automation, `start` stops at once
+and says so. The session gets the lane's port in `LANES_PORT` and runs under the lane policy,
+Claude Code's sandbox with the settings [SECURITY.md](SECURITY.md#what-bounds-a-lane) lists.
+There a command that needs a host other than GitHub, npm or PyPI fails: add the host to
+`sandbox.network.allowedDomains` in your own Claude user settings, since a project's
+`.claude/settings.json` cannot widen the policy.
 
 `start` needs the project on bmad-lanes 1.1.0 or later. It runs on macOS and Linux, and on Windows
 inside WSL2. Each lane draws on your Claude plan's usage, and lanes on one account share its usage

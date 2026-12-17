@@ -364,6 +364,64 @@ test("protect: warns when it would require only the gate, naming what the workfl
   assert.ok(!required.json.notes?.some((n) => /--require-check|no workflow/.test(n)), JSON.stringify(required.json.notes));
 });
 
+/** The checks the main ruleset in the fake requires, as GitHub stores them. */
+function requiredChecks(fake: FakeGitHub): unknown {
+  const rules = (fake.rulesets[0]?.body as { rules?: Array<{ type: string; parameters?: { required_status_checks?: unknown } }> } | undefined)?.rules;
+  return rules?.find((r) => r.type === "required_status_checks")?.parameters?.required_status_checks;
+}
+
+/** Sets the checks of the fake's main ruleset, as the owner might in GitHub's settings. */
+function setRequiredChecks(fake: FakeGitHub, checks: Array<{ context: string; integration_id?: number }>): void {
+  const rules = (fake.rulesets[0]!.body as { rules: Array<{ type: string; parameters: Record<string, unknown> }> }).rules;
+  rules.find((r) => r.type === "required_status_checks")!.parameters["required_status_checks"] = checks;
+}
+
+test("protect: a required check that a workflow job on origin/main reports is bound to the GitHub Actions app; one from another CI accepts any source", TIMEOUT, async (t) => {
+  const { o, fake } = await withGitHub(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  await o.write(".github/workflows/tests.yml", testsWorkflow("pull_request"));
+  await o.commitAll("Install bmad-lanes and run the tests in CI");
+  await o.git("push", "-q", "--no-verify", "origin", "main");
+
+  const r = await bmadLanes(o, "protect", "--require-check", "test", "--require-check", "ci/other");
+  assert.equal(r.code, 0, JSON.stringify(r.json));
+  assert.deepEqual(
+    requiredChecks(fake),
+    [{ context: "ticket gate", integration_id: 15368 }, { context: "test", integration_id: 15368 }, { context: "ci/other" }],
+    "a commit status posted under the job's name does not satisfy it; a check no workflow on main reports may come from any CI",
+  );
+});
+
+test("protect: a rerun keeps every binding the ruleset already has, and binds the gate to the GitHub Actions app again", TIMEOUT, async (t) => {
+  const { o, fake } = await withGitHub(t);
+  assert.equal((await bmadLanes(o, "install")).code, 0);
+  await o.write(".github/workflows/tests.yml", testsWorkflow("pull_request"));
+  await o.commitAll("Install bmad-lanes and run the tests in CI");
+  await o.git("push", "-q", "--no-verify", "origin", "main");
+  assert.equal((await bmadLanes(o, "protect", "--require-check", "test", "--require-check", "ci/other")).code, 0);
+
+  // The owner binds checks in GitHub's settings: ci/other to its CI's app, as was done by hand for
+  // lanes-todo's `tests` under 1.0.3, and test to another app as well. Someone binds the gate elsewhere.
+  setRequiredChecks(fake, [
+    { context: "ticket gate", integration_id: 4242 },
+    { context: "test", integration_id: 4243 },
+    { context: "ci/other", integration_id: 4244 },
+  ]);
+  const rerun = await bmadLanes(o, "protect", "--require-check", "test", "--require-check", "ci/other", "--require-check", "ci/new");
+  assert.equal(rerun.code, 0, JSON.stringify(rerun.json));
+  assert.equal(fake.rulesets.length, 1);
+  assert.deepEqual(
+    requiredChecks(fake),
+    [
+      { context: "ticket gate", integration_id: 15368 },
+      { context: "test", integration_id: 4243 },
+      { context: "ci/other", integration_id: 4244 },
+      { context: "ci/new" },
+    ],
+    "protect adds bindings and never changes or drops one, except the gate's, which only its workflow job satisfies",
+  );
+});
+
 test("protect: when GitHub refuses, the message says what GitHub said", TIMEOUT, async (t) => {
   const { o, fake } = await withGitHub(t);
   assert.equal((await bmadLanes(o, "install")).code, 0);

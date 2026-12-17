@@ -4,7 +4,7 @@
  */
 
 import { realpathSync } from "node:fs";
-import { containers, LANDED_STATUSES, next, outputFolder, resolveInitiative, status as bmadStatus, treeAt, type Row } from "./bmad.ts";
+import { containers, hasInitiative, LANDED_STATUSES, next, outputFolder, resolveInitiative, status as bmadStatus, treeAt, type Row } from "./bmad.ts";
 import {
   claimRef,
   history,
@@ -389,20 +389,27 @@ export async function land(cwd: string): Promise<LandOutput> {
   return { ok: true, verb: "land", claim: v, head, host: { adapter: host.name, operations } };
 }
 
-/** The tickets whose work is on main, as `<initiative>/<ticket>`, for the initiatives given. */
+/**
+ * The tickets whose work is on main, as `<initiative>/<ticket>`, for the initiatives given. Git
+ * says whether an initiative is on main, as in the gate's `carriedTicket`: one that is not has
+ * nothing landed there. For one that is, only BMAD can say, and a `tickets.py` that cannot answer
+ * fails the verb: read as "nothing landed", it kept a landed claim `landing` (lanes-todo, 1.0.3).
+ */
 async function landedOnMain(lane: Lane, main: string, initiatives: Iterable<string>): Promise<Set<string>> {
   const landed = new Set<string>();
-  const wanted = [...new Set(initiatives)];
+  const wanted = [];
+  for (const initiative of new Set(initiatives)) if (await hasInitiative(lane, main, initiative)) wanted.push(initiative);
   if (wanted.length === 0) return landed;
   const tree = await treeAt(lane, main);
   for (const initiative of wanted) {
+    let tickets;
     try {
-      for (const t of (await bmadStatus(tree, initiative)).tickets) {
-        if (LANDED_STATUSES.has(t.status)) landed.add(`${initiative}/${t.ref}`);
-      }
+      tickets = (await bmadStatus(tree, initiative)).tickets;
     } catch (e) {
-      if (!(e instanceof Failed) || e.reason !== "error") throw e; // an initiative not on main: nothing of it landed
+      if (!(e instanceof Failed)) throw e;
+      throw new Failed(e.reason, `cannot tell which tickets of ${initiative} have landed on origin/${MAIN}: ${e.message}`);
     }
+    for (const t of tickets) if (LANDED_STATUSES.has(t.status)) landed.add(`${initiative}/${t.ref}`);
   }
   return landed;
 }

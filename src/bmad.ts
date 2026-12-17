@@ -178,6 +178,26 @@ export async function outputFolder(lane: Lane, sha: string): Promise<string> {
   return folder;
 }
 
+/**
+ * Whether the plan at `sha` holds `initiative` as a folder where `tickets.py <command> <initiative>`
+ * looks for it first: under the output folder, or as a path from the project root. The snapshot
+ * tickets.py reads holds only `_bmad/` and the output folder (`treeAt`), so a path from the root
+ * counts only inside the output folder: another folder of main is no initiative. A name with an
+ * empty, `.` or `..` part names no folder in the plan.
+ */
+export async function hasInitiative(lane: Lane, sha: string, initiative: string): Promise<boolean> {
+  if (initiative.split("/").some((p) => p === "" || p === "." || p === "..")) return false;
+  // Git finds no `a//b` in a tree, where BMAD's paths read `a/` as `a`.
+  const folder = (await outputFolder(lane, sha)).replace(/\/+$/, "");
+  const paths = folder ? [`${folder}/${initiative}`] : [];
+  if (!folder || initiative.startsWith(`${folder}/`)) paths.push(initiative);
+  for (const path of paths) {
+    const r = await lane.git.run(["cat-file", "-t", `${sha}:${path}`]);
+    if (r.code === 0 && r.stdout.trim() === "tree") return true;
+  }
+  return false;
+}
+
 const KEEP_TREES = 32;
 
 /** Whether `path` exists in the tree of commit `sha`. */
