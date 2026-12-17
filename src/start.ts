@@ -338,16 +338,25 @@ function lanesFailed(verb: string, r: LanesReply): { code: number; message: stri
   return { code, message: `lanes ${verb}: ${message}` };
 }
 
-function check(o: StartOptions): TerminalKind {
+/** The terminal kind, and whether `--terminal` or LANES_TERMINAL chose it rather than the default. */
+function check(o: StartOptions): { kind: TerminalKind; chosen: boolean } {
   if (!NAME.test(o.lane)) throw new Failed("error", `"${o.lane}" cannot name a lane: use letters, digits, ".", "_" and "-", starting with a letter or digit`);
   if (o.loop && o.ticket !== null) throw new Failed("error", "usage: bmad-lanes start <lane> --loop takes no ticket: the loop takes tickets from lanes ready");
   if (o.loop && o.human) throw new Failed("error", "--loop runs unattended, so it takes no --human");
   if (!o.loop && o.ticket === null) throw new Failed("error", "usage: bmad-lanes start <lane> <ticket> [--auto | --human], or bmad-lanes start <lane> --loop");
   if (o.ticket !== null && !TICKET.test(o.ticket)) throw new Failed("error", `"${o.ticket}" is not a ticket's ref, such as 1.2`);
-  const kind = o.terminal ?? (process.env["LANES_TERMINAL"]?.trim() || "none");
+  const named = o.terminal ?? (process.env["LANES_TERMINAL"]?.trim() || undefined);
+  const kind = named ?? "none";
   if (!isTerminalKind(kind)) throw new Failed("error", `unknown terminal "${kind}": expected one of ${TERMINALS.join(", ")}`);
-  return kind;
+  return { kind, chosen: named !== undefined };
 }
+
+/**
+ * Said when `none` is only the default: in the field test, a person in Herdr pasted each printed
+ * command into a new tab, not knowing that start could open it (ADR 0007, "The terminal").
+ */
+const NO_TERMINAL_CHOSEN =
+  "no terminal was chosen, so start opened nothing. To have it open the session: --terminal herdr, tmux, iterm, terminal or bg, or set LANES_TERMINAL to one of them in your shell's profile";
 
 export async function start(cwd: string, o: StartOptions): Promise<StartResult> {
   const r: StartResult = {
@@ -376,7 +385,7 @@ export async function start(cwd: string, o: StartOptions): Promise<StartResult> 
 }
 
 async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<StartResult> {
-  const kind = check(o);
+  const { kind, chosen } = check(o);
   const what = o.loop ? "the dev agent's unattended loop" : `ticket ${o.ticket}`;
   o.say(`bmad-lanes start: lane ${o.lane}, ${what} (${r.mode})${o.dryRun ? "; dry run: nothing is made, claimed or opened" : ""}`);
 
@@ -500,6 +509,7 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   ];
   const session: Session = { name, short: o.loop ? name : `${o.lane} · ${o.ticket}`, worktree: r.worktree.path, argv };
   r.session = { name, argv, line: shellLine(argv) };
+  if (kind === "none" && !chosen) r.notes.push(NO_TERMINAL_CHOSEN);
 
   if (o.dryRun) {
     r.terminal = { kind, opened: false, detail: "dry run: nothing was opened" };

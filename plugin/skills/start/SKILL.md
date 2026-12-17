@@ -16,7 +16,7 @@ disable-model-invocation: true
 4. Report the result:
    - Exit 0: the lane's worktree, the claim (ticket, branch, port) and where the session opened.
      With `--terminal bg`, the id that `claude attach` takes. With no terminal, the command it
-     printed, to run in a new terminal.
+     printed, to run in a new terminal, and its note on how to have `start` open one next time.
    - Exit 3: refused, and nothing was opened. Another lane holds the ticket (`held`), its
      prerequisites have not landed (`not-ready`), a person must do part of it (`needs-human`: start
      it with `--human`), or this lane holds another ticket, which the message names. Suggest

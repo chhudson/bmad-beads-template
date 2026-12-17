@@ -580,6 +580,25 @@ test("start: stops before the claim when the Claude folder is not signed in, and
   assert.ok((gh.json?.["notes"] as string[]).some((n) => /GitHub/.test(n)), JSON.stringify(gh.json?.["notes"]));
 });
 
+test("start: when nothing chose a terminal, it says how to have one opened; a choice of none gets no such note", TIMEOUT, async (t) => {
+  const x = await setup(t);
+  // lanes-todo's field test, 2026-12-17: started in Herdr with no --terminal, the owner pasted each
+  // printed command into a new tab by hand, not knowing that start could open the tab itself.
+  const hint = (n: string) => /--terminal herdr, tmux, iterm, terminal or bg/.test(n) && /LANES_TERMINAL/.test(n);
+  const bare = await start(x, ["a", T.totals, "--json"]);
+  assert.equal(bare.code, 0, said(bare));
+  assert.ok((bare.json?.["notes"] as string[]).some(hint), JSON.stringify(bare.json?.["notes"]));
+  const shown = await start(x, ["a", T.totals]);
+  assert.equal(shown.code, 0, said(shown));
+  assert.match(shown.stdout, /^note: .*--terminal herdr, tmux, iterm, terminal or bg/m, "a person sees it too");
+
+  for (const [args, env] of [[["--terminal", "none"], {}], [[], { LANES_TERMINAL: "none" }]] as const) {
+    const chosen = await start(x, ["a", T.totals, ...args, "--json"], env);
+    assert.equal(chosen.code, 0, said(chosen));
+    assert.ok(!(chosen.json?.["notes"] as string[]).some(hint), `none chosen by ${JSON.stringify(args.length ? args : env)} still got the note`);
+  }
+});
+
 test("start: the terminal comes from --terminal, else LANES_TERMINAL, else none; bad arguments are errors", TIMEOUT, async (t) => {
   const x = await setup(t);
   const fromEnv = await start(x, ["a", T.totals], { LANES_TERMINAL: "herdr" });
