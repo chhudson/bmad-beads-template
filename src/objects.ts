@@ -7,12 +7,18 @@
  * extracts and then runs outside the sandbox (the BMAD install, whose `tickets.py` it runs) is read
  * here: from a commit id, through each tree, to each blob, every object hashed and compared with
  * its id before any of it is written. A mismatch stops the read, and nothing of it is used.
+ *
+ * A checked tree can still be one git would never write: in CI the gate extracts the plan folder
+ * from a pull request's own branch, which anyone who can push makes. So no write leaves the folder
+ * it extracts into. A tree that names an entry twice, compared as macOS compares names (case-folded
+ * and normalized), is refused; a symlink must point inside the folder; and each file is created
+ * with `wx`, which never follows a link already there (security review of 8c36dd9).
  */
 
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { Failed } from "./errors.ts";
 import type { Lane } from "./lane.ts";
 
@@ -70,6 +76,7 @@ async function readObjects(lane: Lane, algo: Algorithm, oids: string[]): Promise
 
 function entries(tree: Buffer, oidBytes: number, oid: string): Entry[] {
   const out: Entry[] = [];
+  const seen = new Set<string>();
   let i = 0;
   while (i < tree.length) {
     const sp = tree.indexOf(0x20, i);
@@ -77,6 +84,9 @@ function entries(tree: Buffer, oidBytes: number, oid: string): Entry[] {
     if (sp < 0 || nul < 0 || nul + 1 + oidBytes > tree.length) throw new Failed("error", `tree ${oid} is malformed`);
     const name = tree.subarray(sp + 1, nul).toString("utf8");
     if (name === "" || name === "." || name === ".." || name.includes("/")) throw new Failed("error", `tree ${oid} names an entry "${name}"`);
+    const folded = name.normalize("NFC").toLowerCase();
+    if (seen.has(folded)) throw new Failed("error", `tree ${oid} names "${name}" twice, as a case-insensitive file system compares names`);
+    seen.add(folded);
     out.push({ mode: tree.subarray(i, sp).toString("utf8"), name, oid: tree.subarray(nul + 1, nul + 1 + oidBytes).toString("hex") });
     i = nul + 1 + oidBytes;
   }
@@ -132,9 +142,18 @@ export async function extractChecked(lane: Lane, commit: string, path: string, d
     level = next;
   }
   const blobs = await readObjects(lane, algo, [...new Set(files.map((f) => f.entry.oid))]);
+  const top = resolve(dest);
   for (const { entry, to } of files) {
     const content = one(blobs, entry.oid, "blob");
-    if (entry.mode === "120000") await symlink(content.toString("utf8"), to);
-    else await writeFile(to, content, { mode: entry.mode === "100755" ? 0o755 : 0o644 });
+    if (entry.mode === "120000") {
+      const target = content.toString("utf8");
+      const lands = relative(top, resolve(dirname(to), target));
+      if (isAbsolute(target) || lands === "" || lands.startsWith("..") || isAbsolute(lands)) {
+        throw new Failed("error", `${relative(top, to)} in ${commit} is a symlink that points outside the snapshot, to ${target}`);
+      }
+      await symlink(target, to);
+    } else {
+      await writeFile(to, content, { mode: entry.mode === "100755" ? 0o755 : 0o644, flag: "wx" });
+    }
   }
 }
