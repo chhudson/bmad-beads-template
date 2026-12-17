@@ -66,7 +66,8 @@ settings file but managed settings, so a project's own settings cannot loosen it
 
 - Claude Code's Bash sandbox runs every command and every program it starts, `node -e` included.
   Nothing is retried outside it, and the session does not start when the sandbox cannot.
-- Commands write only in the lane's worktree, the temporary folder, npm's and uv's caches, and the
+- Commands write only in the lane's worktree, the temporary folder, the lane's own npm and uv
+  caches (never yours, which hold installs and environments that run outside the sandbox), and the
   main checkout's git folder, where a linked worktree's commits go. They connect only to
   github.com, api.github.com, raw.githubusercontent.com, registry.npmjs.org, pypi.org and
   files.pythonhosted.org, and to hosts in your own Claude user settings. A project's
@@ -104,8 +105,14 @@ What the policy does not bound:
   Keychain's folder, so the policy leaves it out for now.
 - Services on localhost. A lane's tests may start a server, so commands may listen and connect on
   localhost, and can reach any local service that asks for no authentication.
-- The main checkout's object store and refs: a lane can move any branch of the clone, another
-  lane's included.
+- The main checkout's object store and refs. A lane can move any branch of the clone, another
+  lane's included. It can also replace the content of any object the clone already has, since git
+  hands back what an object file holds without checking it against its id. Anything checked out
+  of the clone later outside the sandbox, by you in the main checkout or by another lane's claim,
+  can then carry the lane's content. `lanes` checks every object of the snapshots it runs, and
+  refuses a changed one; nothing else does. `git fsck` in the main checkout finds such a change,
+  and is worth running before you check out or run anything after a lane you do not trust. An
+  object store per lane is left to a later ADR.
 - GitHub. A lane uses your GitHub credentials to claim and to land, and with them can do what your
   account can, such as merge a pull request. The rule that agents never merge is what stops that.
   Only a separate GitHub identity for agents would bound it; ADR 0001 defers one, to be revisited

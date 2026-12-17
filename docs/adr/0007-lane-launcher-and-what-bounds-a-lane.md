@@ -308,7 +308,7 @@ loosen them:
       "allowLocalBinding": true
     },
     "filesystem": {
-      "allowWrite": ["<npm's cache folder>", "<uv's cache folder>"],
+      "allowWrite": ["<the lane's own npm cache>", "<the lane's own uv cache>"],
       "denyWrite": ["<the files and folders below>"]
     }
   },
@@ -366,10 +366,20 @@ outside the sandbox can have written, or makes one of its own in the temporary f
 S1's probes, three short sessions run under the policy in lane `a` on 2026-12-16, measured each of
 the rest:
 
-- `allowWrite` holds npm's and uv's caches, which `start` asks the tools for (`npm config get
-  cache`, `uv cache dir`) rather than assuming. Without them, `.lanes/lanes heartbeat` failed with
+- `allowWrite` needs an npm cache and a uv cache. Without one, `.lanes/lanes heartbeat` failed with
   npm's `EPERM` writing `~/.npm`, and `uv run` of `tickets.py` failed with "Could not acquire lock"
-  on `~/.cache/uv`; with them, both passed.
+  on `~/.cache/uv`; with them, both passed. S1 allowed the person's own caches. They are the lane's
+  own now: npx keeps runnable installs in npm's cache (`_npx/*/node_modules/bmad-lanes`) and uv its
+  environments in uv's (`environments-v2`), and the plugin's hooks, `start`, the person's
+  npx-launched MCP servers and the person run those outside the sandbox (security review of the
+  push of the build, 2026-12-17). `start` writes `~/.cache/bmad-lanes/lanes/<key>/env.sh`, which
+  exports `npm_config_cache` and `UV_CACHE_DIR` to that folder's `npm` and `uv`, and passes it as
+  `CLAUDE_ENV_FILE`, a script Claude Code runs before each Bash command alone [env-vars]. Settings
+  `env` would not do: it reaches "every session and its subprocesses" [settings-reference], MCP
+  servers and hooks among them. The policy allows writes to those two caches only, and denies the
+  `env.sh` to Claude's file tools. Measured: the lane's Bash commands got its caches, `heartbeat`
+  and `uv run tickets.py` filled them from empty, and writes to `~/.npm/_npx`, `~/.cache/uv` and
+  the `env.sh` were refused.
 - A commit, a fetch and a dry-run push in the linked worktree needed no write path: the sandbox
   already lets a worktree's commands write the main checkout's `.git`, except `.git/hooks`.
 - `allowLocalBinding` lets a command listen on a port and connect to localhost. lanes-todo's tests
@@ -429,9 +439,19 @@ What it does not bound:
   are written there. Claude Code's docs warn that a sandboxed command that can write a
   repository's `.git` can plant files that git later runs outside the sandbox, for the person,
   Claude Code or CI [sandbox-reference, "Git data written inside the sandbox"]. The policy denies
-  writes to its `config`, `hooks`, `info`, `HEAD` and `index` (S1); the object store, refs,
-  `packed-refs`, logs and every lane's worktree folder stay writable, so a lane can move any
-  branch of the clone, its own or another lane's.
+  writes to its configuration, hooks, pointer files and more (see the lists above); the object
+  store, refs, `packed-refs`, logs and every lane's worktree folder stay writable, so a lane can
+  move any branch of the clone, its own or another lane's.
+- The object store's content. git hands back what an object file holds without checking it
+  against its id: in a throwaway repository, after a committed blob's file was rewritten,
+  `git cat-file -p`, `git show` and `git archive` all returned the new content, and only
+  `git fsck` reported "hash-path mismatch" (measured 2026-12-17). A lane must write the store to
+  commit, so it can replace the content of any object the clone already has. Anything checked out
+  of the clone later outside the sandbox, by the person in the main checkout or by another lane's
+  claim, can then carry the lane's content. `lanes` builds its snapshots from objects it checks
+  against their ids, so it refuses rather than runs a changed `tickets.py`; nothing else checks.
+  `git fsck` finds such a change. Bounding it needs an object store per lane, one a lane can read
+  but not write, or a clone per lane in place of a worktree: a question for a later ADR.
 - GitHub. A lane needs the owner's GitHub credentials to claim and to land, and git's and gh's stay
   readable in the sandbox. With them a lane can do whatever the owner's account can, such as merge
   a pull request, or change main's ruleset when the owner is an admin. The rule that agents never
@@ -505,7 +525,9 @@ environment. The tests check that:
   runs no git first;
 - the policy names the pointer files of a stale record, which a dry run or `--loop` does not prune;
 - `lanes` works in a lane whose snapshot cache it cannot write, and writes nothing there;
-- the policy's write paths are the caches npm and uv report, not fixed paths;
+- the policy's write paths are the lane's own npm and uv caches, which its `env.sh` gives its Bash
+  commands through `CLAUDE_ENV_FILE`, never the person's;
+- `lanes` refuses a snapshot whose objects do not match their ids, and runs none of it;
 - `start` prints the configuration folders and accounts it will use before it claims, and
   `--dry-run` prints them too;
 - a refused or unreachable claim opens nothing and exits with lanes' code;
@@ -640,7 +662,11 @@ it informs is built, and a result that contradicts a decision above goes back to
 - A lane holds the owner's GitHub credentials. Merging stays the owner's by rule, as in ADR 0001,
   and a separate identity for agents waits until before `--loop` runs unattended overnight or a
   second person joins.
-- A lane writes the main checkout's object store and refs, which the sandbox does not protect.
+- A lane writes the main checkout's object store and refs, which the sandbox does not protect: it
+  can move branches, and replace the content of objects the clone already has. `lanes` checks
+  the objects it runs; nothing else does until a later ADR gives lanes an object store of their
+  own.
+- Each lane downloads the pinned bmad-lanes and `tickets.py`'s PyYAML once, into caches of its own.
 - `start` runs on macOS and Linux, and on Windows only inside WSL2, where Claude Code's sandbox
   runs. `iterm` and `terminal` are macOS only.
 - bmad-lanes now writes command lines for programs it does not own: Claude Code, `herdr-app`, tmux
@@ -677,6 +703,9 @@ it informs is built, and a result that contradicts a decision above goes back to
 | `gh *` in `excludedCommands`, so that gh works in a lane | rejected after S1: it runs gh with the owner's full access, and a lane needs no gh |
 | `hc run` to open a Herdr terminal | replaced after S3: its terminal gets no tab in the Herdr window |
 | fixed cache paths, `~/.npm` and `~/.cache/uv`, in the policy | rejected: npm and uv each report their cache, which a person may have moved |
+| the person's npm and uv caches in `allowWrite`, as S1 ran | replaced after the security review: a lane could change installs and environments that run outside the sandbox; each lane has caches of its own |
+| the lane's caches through settings `env` | rejected: settings `env` reaches the session's MCP servers and hooks, outside the sandbox; `CLAUDE_ENV_FILE` reaches Bash commands alone |
+| an object store per lane, or a clone per lane | deferred to a later ADR: it would bound what a lane can change in objects the clone already has |
 
 ## Settled with the owner (2026-12-16)
 
@@ -705,3 +734,8 @@ it informs is built, and a result that contradicts a decision above goes back to
    checkout's `config`, `hooks`, `info`, `HEAD` and `index`; `blockReadsOutsideWorkingDirectories`
    stays out of the policy; `start` also removes `CLAUDE_PID` and `CLAUDE_EFFORT` where it removes
    `CLAUDE_CODE_*`.
+9. After the security review of the build's push, 2026-12-17: each lane gets npm and uv caches of
+   its own, given to its Bash commands alone through `CLAUDE_ENV_FILE`; `lanes` builds its
+   snapshots from objects it checks against their ids; and a lane's power to replace objects in
+   the clone's shared store is recorded as not bounded, with an object store per lane, or a clone
+   per lane, left to a later ADR.

@@ -57,7 +57,7 @@ starts by saying which ticket the lane holds.
   `lane.port` in the output of `.lanes/lanes heartbeat`, so that lanes running side by side never
   collide.
 - In a lane `bmad-lanes start` opened, commands run in a sandbox: they write only in the worktree,
-  the temporary folder and npm's and uv's caches, and reach only GitHub, npm, PyPI and the hosts in
+  the temporary folder and the lane's own npm and uv caches, and reach only GitHub, npm, PyPI and the hosts in
   the person's own Claude user settings. A command that needs more fails rather than asking; report
   it, and the person adds the host to `sandbox.network.allowedDomains` in their user settings (a
   project's `.claude/settings.json` cannot). gh's network commands fail inside a lane on macOS,
