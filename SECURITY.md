@@ -42,10 +42,12 @@ commit status anyone with push access posts under that name. Checks you add with
 
 ## What `bmad-lanes start` runs
 
-Before any git runs, `start` reads, as files, the pointers git would follow: it refuses a main
-checkout whose git folder holds a `commondir`, and a lane whose `.git` file or `commondir`
-disagrees with the main checkout's record of it, since git would follow either to a config of the
-lane's choosing. Then, in the main checkout, it runs git (a fetch, and `worktree add` for a new
+Before any git runs, `start` reads, as files and as git reads them, the pointers git would
+follow: it refuses a main checkout whose git folder holds a `commondir`, and any lane whose `.git`
+file or `commondir` disagrees with the main checkout's record of it, since git would follow either
+to a config of the lane's choosing. It finds the main checkout from the `.git` folder above where it
+runs, so no git runs in a folder it has not checked. The plugin's hooks and `lanes` do not check
+these pointers yet. Then, in the main checkout, it runs git (a fetch, and `worktree add` for a new
 lane); `claude auth
 status` and `gh auth status --active` under your `CLAUDE_CONFIG_DIR` and `GH_CONFIG_DIR`, to show the
 accounts; `npm config get cache` and `uv cache dir`; and `lanes` at the version origin/main pins.
@@ -78,7 +80,8 @@ settings file but managed settings, so a project's own settings cannot loosen it
   lane's `.claude/` and `.mcp.json`, whose hooks and servers Claude Code runs outside the sandbox.
   With the cache closed, `lanes` in a lane makes its snapshots in the temporary folder. On Linux,
   where `denyWrite` reads no wildcard, other worktrees' pointer files are named for the lanes that
-  existed when the lane started.
+  existed when the lane started; a lane made later relies on Claude Code's own protection of those
+  files, measured on macOS only, and on `start` checking every lane's pointers when it runs.
 - The session cannot switch to `bypassPermissions`. Asked for at the start, it runs in your default
   mode instead.
 - On macOS, with Claude Code 2.1.351, a sandboxed command could not read other processes'

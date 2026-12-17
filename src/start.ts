@@ -24,7 +24,7 @@ import { VERSION } from "./package-info.ts";
 import { cacheFolders, lanePolicy } from "./lane-policy.ts";
 import { firstLine, run } from "./proc.ts";
 import { byHand, isTerminalKind, openTerminal, shellLine, TERMINALS, type Opened, type Session, type TerminalKind } from "./terminals.ts";
-import { mainCheckout, NAME, newLane } from "./worktree.ts";
+import { NAME, newLane } from "./worktree.ts";
 
 const TICKET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
@@ -173,12 +173,33 @@ function checkMainGitDir(gitDir: string): void {
 }
 
 /**
- * The worktrees' git folders the main checkout records, and the one of the worktree at `worktree`,
- * once its pointers are checked: its `.git` file names that folder, whose `gitdir` names the file
- * back and whose `commondir` leads to the main checkout's git folder. Read as files, never through
- * git in the lane, whose `.git` file a lane could have rewritten before 1.1.0.
+ * A pointer file's path as git reads one: the whole file less its trailing CR and LF, after
+ * `prefix`. Anything else (padding, a second line, a missing prefix) is not a pointer git follows
+ * there, so it is no pointer here either.
  */
-async function recordedGitDirs(gitDir: string, worktree: string | null): Promise<{ all: string[]; lane: string | null }> {
+function pointer(text: string, prefix: string): string | null {
+  const body = text.replace(/[\r\n]+$/, "");
+  if (!body.startsWith(prefix)) return null;
+  const path = body.slice(prefix.length);
+  return path !== "" && !/[\r\n]/.test(path) && path === path.trim() ? path : null;
+}
+
+async function readPointer(file: string, prefix = ""): Promise<string | null> {
+  try {
+    return pointer(await readFile(file, "utf8"), prefix);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Every worktree's git folder the main checkout records, each checked as files, never through git
+ * in a worktree, whose `.git` file a lane could have rewritten before 1.1.0: the worktree's `.git`
+ * file names the record, and the record's `commondir` leads back to `gitDir`. A record whose
+ * worktree is gone is skipped, as `git worktree prune` would remove it. Returns each worktree's
+ * `.git` path, resolved, with its record.
+ */
+async function checkedRecords(gitDir: string): Promise<Map<string, string>> {
   const records = join(gitDir, "worktrees");
   let names: string[] = [];
   try {
@@ -186,34 +207,25 @@ async function recordedGitDirs(gitDir: string, worktree: string | null): Promise
   } catch {
     names = [];
   }
-  const all = names.map((n) => join(records, n));
-  if (worktree === null) return { all, lane: null };
-  const dotGit = join(worktree, ".git");
-  for (const d of all) {
-    let back: string;
-    try {
-      back = (await readFile(join(d, "gitdir"), "utf8")).trim();
-    } catch {
-      continue;
-    }
-    if (real(resolve(d, back)) !== real(dotGit)) continue;
-    let points: string | undefined;
-    let common = "";
-    try {
-      points = /^gitdir: (.+)$/m.exec(await readFile(dotGit, "utf8"))?.[1]?.trim();
-      common = (await readFile(join(d, "commondir"), "utf8")).trim();
-    } catch {
-      points = undefined;
-    }
-    if (!points || real(resolve(worktree, points)) !== real(d) || real(resolve(d, common)) !== real(gitDir)) {
+  const out = new Map<string, string>();
+  for (const name of names) {
+    const d = join(records, name);
+    const back = await readPointer(join(d, "gitdir"));
+    if (back === null) continue;
+    const dotGit = resolve(d, back);
+    if (!existsSync(dotGit)) continue;
+    const points = await readPointer(dotGit, "gitdir: ");
+    const common = await readPointer(join(d, "commondir"));
+    const worktree = dotGit.replace(/\/\.git$/, "");
+    if (points === null || common === null || real(resolve(worktree, points)) !== real(d) || real(resolve(d, common)) !== real(gitDir)) {
       throw new Failed(
         "error",
-        `the git pointers of ${worktree} disagree with the main checkout's record of it, ${d}: git outside the sandbox would follow them to another git folder. Look at the lane, or remove it with git worktree remove --force, then start again`,
+        `the git pointers of ${worktree} disagree with the main checkout's record of it, ${d}: git outside the sandbox would follow them to another git folder, and so to another config. Look at that lane, or remove it with git worktree remove --force, then start again`,
       );
     }
-    return { all, lane: d };
+    out.set(real(dotGit), d);
   }
-  throw new Failed("error", `${worktree} is not a worktree the main checkout records in ${records}: remove the folder, or make the lane with bmad-lanes lane, then start again`);
+  return out;
 }
 
 /** The git folder of the checkout `cwd` is in, found by reading files: the nearest `.git` folder above it. */
@@ -338,9 +350,13 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   const what = o.loop ? "the dev agent's unattended loop" : `ticket ${o.ticket}`;
   o.say(`bmad-lanes start: lane ${o.lane}, ${what} (${r.mode})${o.dryRun ? "; dry run: nothing is made, claimed or opened" : ""}`);
 
+  // The main checkout, found by reading files: no git runs in the folder start was called from,
+  // which may be a lane whose pointers are yet to be checked.
   const above = gitFolderAbove(cwd);
-  if (above) checkMainGitDir(above);
-  const root = await mainCheckout(cwd);
+  if (!above) throw new Failed("error", `not inside a git checkout: ${cwd}`);
+  checkMainGitDir(above);
+  const records = await checkedRecords(above);
+  const root = resolve(above, "..");
   const git = new Git(root);
   const fetched = await git.run(["fetch", "--quiet", "--no-tags", "origin", "+refs/heads/main:refs/remotes/origin/main"]);
   if (fetched.code !== 0) throw new Failed("unreachable", `cannot fetch main from origin: ${firstLine(fetched.stderr)}`);
@@ -363,11 +379,12 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   }
 
   const gitDir = await git.out(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  checkMainGitDir(gitDir);
+  if (real(gitDir) !== real(above)) throw new Failed("error", `${root} is not a main checkout: its git folder is ${gitDir}. Run start in the main checkout`);
   const path = join(root, WORKTREES, o.lane);
   const exists = existsSync(path);
-  // Checked before any git or lanes runs in an existing lane.
-  if (exists) await recordedGitDirs(gitDir, path);
+  if (exists && !records.has(real(join(path, ".git")))) {
+    throw new Failed("error", `${path} is not a worktree the main checkout records: remove the folder, or make the lane with bmad-lanes lane, then start again`);
+  }
   r.worktree = { path, made: false };
   if (!exists && !o.dryRun) {
     const made = await newLane(root, o.lane, { initiative: o.initiative });
@@ -419,8 +436,10 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   r.port = port;
 
   const name = o.loop ? `${o.lane} · loop` : `${o.lane} · ticket ${o.ticket}`;
-  const recorded = await recordedGitDirs(gitDir, existsSync(r.worktree.path) ? r.worktree.path : null);
-  const laneGitDirs = [...recorded.all, recorded.lane ?? join(gitDir, "worktrees", o.lane)];
+  // Again, as a lane made just now has a record of its own.
+  const recorded = await checkedRecords(gitDir);
+  const own = recorded.get(real(join(r.worktree.path, ".git"))) ?? join(gitDir, "worktrees", o.lane);
+  const laneGitDirs = [...recorded.values(), own];
   const policy = lanePolicy({ ...(await cacheFolders(root)), gitDir, worktree: r.worktree.path, laneGitDirs });
   const vars = [
     ...(process.env["CLAUDE_CONFIG_DIR"] ? [`CLAUDE_CONFIG_DIR=${process.env["CLAUDE_CONFIG_DIR"]}`] : []),

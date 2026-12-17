@@ -573,6 +573,9 @@ test("start: refuses a lane whose git pointers disagree with the main checkout's
       () => writeFile(join(x.gitDir, "worktrees", "a", "commondir"), "../..\n"),
       disagree,
     ],
+    // git takes the whole file, less trailing CR and LF: padding or a second line is not its pointer.
+    ["a .git file with trailing spaces", () => writeFile(dotGit, `${original.trimEnd()}  \n`), () => writeFile(dotGit, original), disagree],
+    ["a .git file with a second line", () => writeFile(dotGit, `${original.trimEnd()}\ngitdir: ${elsewhere}\n`), () => writeFile(dotGit, original), disagree],
     [
       "a commondir in the main .git",
       () => writeFile(join(x.gitDir, "commondir"), `${join(x.w.root, "fake-common")}\n`),
@@ -590,6 +593,17 @@ test("start: refuses a lane whose git pointers disagree with the main checkout's
     assert.deepEqual(lanesCalls(x), [], `${what}: no lanes ran in the lane`);
     assert.deepEqual(opened(x), [], what);
   }
+  // Every lane the main checkout records is checked, not only the one being started, and start runs
+  // no git in the folder it was called from: here, the tampered lane itself.
+  await writeFile(dotGit, `gitdir: ${elsewhere}\n`);
+  await x.s.reset();
+  const fromLane = await run(process.execPath, [START, "start", "b", T.badge, "--terminal", "herdr", "--json"], { cwd: wt, env: startEnv(x) });
+  await writeFile(dotGit, original);
+  assert.equal(fromLane.code, 1, `another lane, from inside the tampered one: exit ${fromLane.code} ${fromLane.stdout}${fromLane.stderr}`);
+  assert.match(fromLane.stdout, /git pointers of .*worktrees\/a disagree/);
+  assert.equal(existsSync(worktree(x, "b")), false, "nothing made");
+  assert.deepEqual(opened(x), []);
+
   await x.s.reset();
   assert.equal((await start(x, ["a", T.totals])).code, 0, "with the pointers put back, the lane starts again");
 });

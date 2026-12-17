@@ -160,10 +160,13 @@ lane policy"); with an older pin it refuses and says to run `update` first. It r
 folder of the user's own, `~/.cache/bmad-lanes/npx` as the plugin's hooks do, and changes into the
 worktree only for `lanes` itself, so that an `.npmrc` a lane left in its worktree cannot choose
 npm's registry for a run outside the sandbox. Before any git runs, it checks the pointers git would
-follow, reading them as files: the main checkout's git folder holds no `commondir`, and an existing
-lane's `.git` file, its record's `gitdir` and its `commondir` agree with the main checkout's record
-of the lane. Before 1.1.0 nothing kept a lane's agent from rewriting them, and git outside the
-sandbox would follow them to a config of the lane's choosing; `start` refuses when they disagree.
+follow, reading them as files and as git reads them (the whole file, less trailing CR and LF): the
+main checkout's git folder holds no `commondir`, and for every worktree the main checkout records,
+the worktree's `.git` file names the record and the record's `commondir` leads back. Before 1.1.0
+nothing kept a lane's agent from rewriting them, and git outside the sandbox would follow them to a
+config of the lane's choosing; `start` refuses when any disagrees. It finds the main checkout from
+the `.git` folder above where it runs, so it runs no git in a folder it has not checked. The
+plugin's hooks and `lanes` itself do not check these pointers yet.
 
 `start` is a command of the installer, like `lane`, and runs in the main checkout. Its `lanes`
 calls run the version origin/main pins (its `.lanes/installed.json`, after a fetch), as
@@ -350,7 +353,8 @@ the sandbox. Claude Code applies `Edit` rules to sandboxed commands as well, so 
 git writes from the lane: a deny on the whole git folder stopped commits and fetches (measured).
 A wildcard works in `denyWrite` on macOS only, where it covers lanes made after this one started;
 on Linux the exact paths cover the lanes that existed when it started, and Claude Code's own
-protection of those files the rest.
+protection of those files the rest, which was measured on macOS only. `start` checks every lane's
+pointers each time it runs.
 Claude Code already refuses sandboxed commands' writes to `config`, `config.worktree`, `hooks`,
 the worktree's `.git` file, its `commondir` and `gitdir`, `.claude/` and `.mcp.json`; the policy
 names the ones in its reach as well, so that a change to that default does not open them. With the
@@ -492,8 +496,9 @@ environment. The tests check that:
 - `start` runs `lanes` at the version origin/main pins, also when the lane's own `.lanes/lanes`
   pins another, with npx started in the user's own folder and `lanes` in the lane;
 - `start` refuses an origin/main that pins a version older than 1.1.0;
-- `start` refuses a lane whose `.git` file or `commondir` disagrees with the main checkout's
-  record, and a main checkout whose git folder holds a `commondir`, before any git or `lanes` runs;
+- `start` refuses, before any git or `lanes` runs, when any recorded lane's `.git` file or
+  `commondir` disagrees with the main checkout's record, read as git reads it, or the main
+  checkout's git folder holds a `commondir`, also when it runs inside a lane;
 - `lanes` works in a lane whose snapshot cache it cannot write, and writes nothing there;
 - the policy's write paths are the caches npm and uv report, not fixed paths;
 - `start` prints the configuration folders and accounts it will use before it claims, and
