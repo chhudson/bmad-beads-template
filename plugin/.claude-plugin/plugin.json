@@ -1,6 +1,6 @@
 {
   "name": "lanes",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Parallel lanes for a BMAD 7 project: claim a ticket, build it in its own worktree, land it through a pull request. Tells Claude which ticket a lane holds and keeps the claim renewed.",
   "author": {
     "name": "Charles Hudson"
