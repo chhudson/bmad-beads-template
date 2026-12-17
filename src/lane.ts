@@ -28,14 +28,13 @@ export async function openLane(cwd: string): Promise<Lane> {
   const r = await new Git(cwd).run(["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"]);
   const [top, gitDir, common] = r.stdout.trim().split("\n");
   if (r.code !== 0 || !top || !gitDir || !common) throw new Failed("error", `not inside a git worktree: ${cwd}`);
+  return { git: new Git(top), top, gitDir, commonDir: resolve(cwd, common), id: laneIdFor(top) };
+}
+
+/** The lane id of the worktree at `top`, whether or not it exists yet: `<user>@<host>/<folder name>`. */
+export function laneIdFor(top: string): string {
   const host = hostname().split(".")[0] ?? "";
-  return {
-    git: new Git(top),
-    top,
-    gitDir,
-    commonDir: resolve(cwd, common),
-    id: `${part(userInfo().username)}@${part(host)}/${part(basename(top))}`,
-  };
+  return `${part(userInfo().username)}@${part(host)}/${part(basename(top))}`;
 }
 
 /**

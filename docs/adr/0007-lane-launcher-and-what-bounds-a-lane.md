@@ -198,10 +198,10 @@ env [CLAUDE_CONFIG_DIR=<the caller's>] [GH_CONFIG_DIR=<the caller's>] LANES_PORT
   `CLAUDE_EFFORT`, that session's process id and effort level. Two terminals would hand that
   environment on: `bg`, whose `claude` process `start` spawns itself, and `tmux` when `start`
   starts the tmux server, which copies the environment of the client that started it (tmux
-  3.8a's manual, "GLOBAL AND SESSION ENVIRONMENT"; measured in S3). For those two, `start` removes
+  3.8a's manual, "GLOBAL AND SESSION ENVIRONMENT"; measured in S3). So `start` removes
   `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT` and every `CLAUDE_CODE_*` variable from the
-  environment it passes on, so the lane's session neither reads another session's token nor takes
-  itself for a nested one.
+  environment of each program it runs to open a terminal, so that the lane's session neither reads
+  another session's token nor takes itself for a nested one.
 - `CLAUDE_CONFIG_DIR` is passed when the environment `start` runs in has it set, so a lane runs
   under that environment's Claude account. A person with several accounts gives each its own
   configuration folder, as Claude Code's documentation describes. The environment is the Claude
