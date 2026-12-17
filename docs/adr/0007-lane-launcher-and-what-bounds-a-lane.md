@@ -602,9 +602,14 @@ it informs is built, and a result that contradicts a decision above goes back to
   with the `env` prefix as separate arguments read the prefix's value and began in the `-c` folder;
   the server's first window also read a variable set only in the environment of the client that
   started the server, `CLAUDECODE` among them, and a later window did not read one set only in the
-  second client's. Still open: the macOS Automation prompt `osascript` raises the
-  first time, `claude --bg` staying in the lane's worktree and starting with `CLAUDECODE` removed,
-  and whether `/lanes:start` can open a terminal from a sandboxed session.
+  second client's. Measured 2026-12-17 with Claude Code 2.1.351: `claude --bg`, run in lane `a`
+  under the policy with `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT` and every `CLAUDE_CODE_*`
+  variable removed, printed `backgrounded · <id> · <name>` and the commands that take the id;
+  `claude agents` recorded the lane's worktree as its folder, and its Bash `pwd` printed the lane,
+  so it made no worktree of its own. A control run with those variables left in started and ran
+  there too: removing them is for the messaging token's sake, not needed to start. Still open: the
+  macOS Automation prompt `osascript` raises the first time, and whether `/lanes:start` can open a
+  terminal from a sandboxed session, which needs a release on npm and runs in the field test.
 - S4, `--loop`: one ticket through the dev agent's loop with its worker as a subagent, under the
   policy. This one runs after the build, in the field test.
 
