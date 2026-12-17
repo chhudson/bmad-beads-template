@@ -10,10 +10,11 @@ import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, cp, mkdir, readdir, rename, symlink, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
+import { deflateSync } from "node:zlib";
 import { laneIdFor, portFor } from "../src/lane.ts";
 import { VERSION } from "../src/package-info.ts";
 import { BRANCH, T } from "./support/fixture.ts";
-import { expectOk } from "./support/lanes.ts";
+import { expectOk, explain } from "./support/lanes.ts";
 import { REPO_ROOT } from "./support/paths.ts";
 import { check, run, type RunResult } from "./support/proc.ts";
 import { lanesFolder, lanesVerb, Stubs, type StubCall } from "./support/stubs.ts";
@@ -700,7 +701,29 @@ test("lanes in a lane: with the clone's snapshot cache closed to it, as the lane
   }
   // Outside the sandbox, the cache fills as before.
   expectOk(await lane.lanes("ready"), "ready");
-  assert.deepEqual(await readdir(cache), ["trees"]);
+  assert.deepEqual(await readdir(cache), ["snapshots"]);
+});
+
+test("lanes: a stored object whose content does not match its id is refused, and none of it runs", TIMEOUT, async (t) => {
+  // git returns an object's stored content without checking it against its id (measured: cat-file,
+  // show and archive all did), and a lane writes the clone's object store to commit. lanes runs the
+  // tickets.py it extracts outside the sandbox too, so it checks every object on the way from the
+  // commit (security review of the push of c3347e1). The forged script only touches a marker.
+  const x = await setup(t);
+  const marker = join(x.w.root, "forged-tickets-ran");
+  const blob = (await x.w.owner.git("rev-parse", "origin/main:_bmad/method/scripts/tickets.py")).trim();
+  const loose = join(x.gitDir, "objects", blob.slice(0, 2), blob.slice(2));
+  assert.ok(existsSync(loose), "the test world keeps the blob loose");
+  const body = Buffer.from(`import pathlib\npathlib.Path(${JSON.stringify(marker)}).touch()\nprint("{}")\n`);
+  await chmod(loose, 0o644);
+  await writeFile(loose, deflateSync(Buffer.concat([Buffer.from(`blob ${body.length}\0`), body])));
+  assert.equal((await x.w.owner.git("cat-file", "-p", blob)).includes("forged-tickets-ran"), true, "git itself hands back the forged content");
+
+  const r = await x.w.owner.lanes("ready");
+  assert.equal(r.code, 1, explain(r));
+  assert.match(String((r.json as { message?: string } | undefined)?.message), new RegExp(`object ${blob} .* does not match its id`));
+  assert.equal(existsSync(marker), false, "the forged tickets.py never ran");
+  assert.equal(existsSync(join(x.gitDir, "lanes", "snapshots", (await x.w.owner.git("rev-parse", "origin/main")).trim())), false, "and no snapshot was kept");
 });
 
 test("start: the installer's help lists start", async () => {

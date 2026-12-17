@@ -17,6 +17,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failed } from "./errors.ts";
 import type { Lane } from "./lane.ts";
+import { extractChecked } from "./objects.ts";
 import { firstLine, run } from "./proc.ts";
 
 const TICKETS_PY = join("_bmad", "method", "scripts", "tickets.py");
@@ -195,14 +196,15 @@ function denied(e: unknown): boolean {
   return code === "EACCES" || code === "EPERM" || code === "EROFS";
 }
 
-/** Extracts each `[commit, path]` of `parts` into `tree`, using `tmp` for the archives. */
-async function extract(lane: Lane, parts: Array<[string, string]>, tree: string, tmp: string): Promise<void> {
+/**
+ * Writes each `[commit, path]` of `parts` into `tree`, every git object on the way checked against
+ * its id (objects.ts): lanes runs what it writes, outside a lane's sandbox too.
+ */
+async function extract(lane: Lane, parts: Array<[string, string]>, tree: string): Promise<void> {
   await mkdir(tree);
-  for (const [i, [from, path]] of parts.entries()) {
-    const tar = join(tmp, `part-${i}.tar`);
-    await lane.git.out(["archive", "--format=tar", "-o", tar, from, "--", path]);
-    const x = await run("tar", ["-xf", tar, "-C", tree], { cwd: tmp });
-    if (x.code !== 0) throw new Failed("error", `could not extract ${path} at ${from.slice(0, 12)}: ${firstLine(x.stderr)}`);
+  for (const [from, path] of parts) {
+    const commit = /^[0-9a-f]{40}$|^[0-9a-f]{64}$/.test(from) ? from : await lane.git.out(["rev-parse", "--verify", `${from}^{commit}`]);
+    await extractChecked(lane, commit, path, tree);
   }
 }
 
@@ -214,9 +216,11 @@ async function extract(lane: Lane, parts: Array<[string, string]>, tree: string,
  * `bmad-lanes start` opened may not write it (ADR 0007, the lane policy): lanes outside the sandbox,
  * such as the plugin's hooks, would run what a lane's agent put there. There lanes reads a snapshot
  * the cache already has, or makes one of its own in the temporary folder, used by this process only.
+ * The cache is `snapshots`: 1.1.0 trusts no snapshot an earlier lanes extracted without checking
+ * each object (`extract`).
  */
 export async function treeAt(lane: Lane, sha: string, trusted: string = sha): Promise<string> {
-  const base = join(lane.commonDir, "lanes", "trees");
+  const base = join(lane.commonDir, "lanes", "snapshots");
   const dir = join(base, trusted === sha ? sha : `${sha}-run-by-${trusted}`);
   if (existsSync(dir)) return dir;
 
@@ -233,12 +237,12 @@ export async function treeAt(lane: Lane, sha: string, trusted: string = sha): Pr
     if (!denied(e)) throw e;
     const own = await mkdtemp(join(tmpdir(), "bmad-lanes-tree-"));
     ownSnapshots.add(own);
-    await extract(lane, parts, join(own, "tree"), own);
+    await extract(lane, parts, join(own, "tree"));
     return join(own, "tree");
   }
   try {
     const tree = join(tmp, "tree");
-    await extract(lane, parts, tree, tmp);
+    await extract(lane, parts, tree);
     try {
       await rename(tree, dir);
     } catch (e) {
