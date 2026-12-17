@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { parseRemote, plan } from "../src/github.ts";
+import { boundChecks, mainRuleset, parseRemote, plan } from "../src/github.ts";
 import { FakeGitHub } from "./support/fake-github.ts";
 import { BRANCH, T } from "./support/fixture.ts";
 import { expectFailure, expectOk, expectRefused } from "./support/lanes.ts";
@@ -90,6 +90,45 @@ async function world(t: TestContext, token: string | null = "test-token"): Promi
   Object.assign(w.env, fake.env(token));
   return { w, fake };
 }
+
+test("github ruleset: a binding the ruleset has is kept, all of a check's apps, and only a real app id counts", () => {
+  // A ruleset as "Get a repository ruleset" returns it; a check may be required from two apps.
+  const got = {
+    rules: [
+      { type: "deletion" },
+      {
+        type: "required_status_checks",
+        parameters: {
+          required_status_checks: [
+            { context: "tests", integration_id: 15368 },
+            { context: "tests", integration_id: 4242 },
+            { context: "tests", integration_id: 15368 },
+            { context: "lint", integration_id: null },
+            { context: "odd", integration_id: -1 },
+            { context: "float", integration_id: 1.5 },
+            { integration_id: 7 },
+          ],
+        },
+      },
+    ],
+  };
+  const kept = boundChecks(got);
+  assert.deepEqual([...kept], [["tests", [15368, 4242]]]);
+  assert.deepEqual(boundChecks(null), new Map());
+  assert.deepEqual(boundChecks({ rules: "not a list" }), new Map());
+
+  const ruleset = mainRuleset(
+    { checks: [{ context: "ticket gate", appId: 15368, rebind: true }, { context: "tests", appId: 99 }, { context: "lint" }, { context: "new", appId: 15368 }] },
+    new Map([...kept, ["ticket gate", [4242]]]),
+  ) as { rules: Array<{ type: string; parameters?: { required_status_checks?: unknown } }> };
+  assert.deepEqual(ruleset.rules.find((r) => r.type === "required_status_checks")?.parameters?.required_status_checks, [
+    { context: "ticket gate", integration_id: 15368 },
+    { context: "tests", integration_id: 15368 },
+    { context: "tests", integration_id: 4242 },
+    { context: "lint" },
+    { context: "new", integration_id: 15368 },
+  ]);
+});
 
 test("github: land opens the lane's pull request, ready for review, and is safe to repeat", TIMEOUT, async (t) => {
   const { w, fake } = await world(t);

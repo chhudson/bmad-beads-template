@@ -1,7 +1,8 @@
 /**
  * A stand-in for the few GitHub endpoints the host adapter calls, on 127.0.0.1, with every request
- * recorded. Shapes follow GitHub's docs (REST "Pulls", GraphQL `markPullRequestReadyForReview`),
- * cut down to the fields lanes reads.
+ * recorded. Shapes follow GitHub's docs (REST "Pulls" and "Rules", GraphQL
+ * `markPullRequestReadyForReview`), cut down to the fields lanes reads. A ruleset read back has the
+ * shape of lanes-todo's, read with `gh api` on 2026-12-17.
  */
 
 import { createServer, type IncomingMessage, type Server } from "node:http";
@@ -135,6 +136,10 @@ export class FakeGitHub {
       return [201, { id: r.id, name: r.name, _links: { html: { href: `https://github.example/${this.owner}/${this.repo}/rules/${r.id}` } } }];
     }
     const one = url.pathname.startsWith(`${rulesets}/`) ? this.rulesets.find((r) => `${rulesets}/${r.id}` === url.pathname) : undefined;
+    if (one && method === "GET") {
+      // "Get a repository ruleset": the whole ruleset, its rules with each check's integration_id.
+      return [200, { ...one.body, id: one.id, name: one.name, source_type: "Repository", source: `${this.owner}/${this.repo}` }];
+    }
     if (one && method === "PUT") {
       one.body = body as Record<string, unknown>;
       return [200, { id: one.id, name: one.name, _links: { html: { href: `https://github.example/${this.owner}/${this.repo}/rules/${one.id}` } } }];

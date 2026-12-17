@@ -5,6 +5,11 @@
  * It refuses until the gate's workflow is on origin/main. A required check that no workflow on a
  * branch reports stays "expected" for ever, so protecting main first would block every pull
  * request that does not carry the workflow itself.
+ *
+ * Each required check that a job of a workflow on origin/main reports is bound to the GitHub
+ * Actions app, so that a commit status posted under its name does not satisfy it. A check no such
+ * job reports may come from any CI, and stays unbound. A binding the ruleset already has, such as
+ * one the owner made in GitHub's settings, is kept; only the gate's is set every time.
  */
 
 import { MAIN, mainSha, sync } from "./claims.ts";
@@ -37,8 +42,7 @@ async function workflowsAt(lane: Lane, main: string): Promise<string[]> {
 }
 
 /** What to say when only the gate would be required: the checks the workflows on main could add. */
-async function onlyTheGate(lane: Lane, main: string): Promise<string> {
-  const { found, checks } = testChecks(await workflowsAt(lane, main));
+function onlyTheGate({ found, checks }: { found: boolean; checks: string[] }): string {
   const options = checks.filter((c) => c !== GATE_CHECK);
   if (!found || options.length === 0) {
     return `only the ticket gate will be required, and no workflow on origin/${MAIN} runs on pull_request: nothing checks this project's code before a merge. Add a workflow that runs the tests on pull_request and on push to main (the bmad-lanes README, "Setting up a project"), then run protect again with --require-check <its check>`;
@@ -68,12 +72,20 @@ export async function protect(cwd: string, opts: { checks: string[] }): Promise<
     throw new Failed("error", `${WORKFLOW} on origin/${MAIN} has no job named "${GATE_CHECK}"; run bmad-lanes update and merge it first`);
   }
   const checks = [GATE_CHECK, ...opts.checks.filter((c) => c !== GATE_CHECK)];
+  const jobs = testChecks(await workflowsAt(lane, main));
   // The gate must come from its workflow job. Anyone who can push can post a commit status named
   // "ticket gate" through the API; bound to the Actions app, such a status does not count. The
-  // project's own checks may come from any CI, so they stay unbound.
+  // project's own checks are bound too when a workflow job on main reports them; a check from
+  // another CI stays unbound. A binding the ruleset has is kept, except on the gate.
   const operations = await hostAdapter().protectMain(lane, {
-    checks: checks.map((context) => (context === GATE_CHECK ? { context, appId: GITHUB_ACTIONS_APP_ID } : { context })),
+    checks: checks.map((context) =>
+      context === GATE_CHECK
+        ? { context, appId: GITHUB_ACTIONS_APP_ID, rebind: true }
+        : jobs.checks.includes(context)
+          ? { context, appId: GITHUB_ACTIONS_APP_ID }
+          : { context },
+    ),
   });
-  const notes = checks.length === 1 ? [await onlyTheGate(lane, main)] : [];
+  const notes = checks.length === 1 ? [onlyTheGate(jobs)] : [];
   return { ok: true, checks, operations, notes };
 }
