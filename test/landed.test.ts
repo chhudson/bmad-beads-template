@@ -72,6 +72,36 @@ test("landed: an output folder written with a trailing slash still finds the ini
   expectFailure(await lanes(a.dir, await brokenUv(w), ["heartbeat"]), "error");
 });
 
+test("landed: an initiative named by its path from the project root is found on main too", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  const initiative = `_bmad-output/${INITIATIVE}`;
+  expectOk(await a.lanes("claim", T.contract, "--initiative", initiative), "claim");
+  await a.build(T.contract, { "app/pricing.ts": 'export const currency = "USD";\n' });
+  expectOk(await a.lanes("land"), "land");
+  await w.squash(BRANCH[T.contract]);
+
+  expectRefused(await a.lanes("heartbeat"), "heartbeat", "no-claim");
+  expectFailure(await lanes(a.dir, await brokenUv(w), ["heartbeat"]), "error");
+});
+
+test("landed: a claim naming a folder of main outside the plan has nothing landed, and does not fail status", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  // Anyone who can push can write a claim. This one names `app`, a folder main has at its root but
+  // outside the plan: the snapshot BMAD reads holds only `_bmad/` and the output folder.
+  const ref = "refs/claims/app/9.9";
+  const tree = (await a.git("mktree")).trim();
+  const record = { lanes: 1, kind: "land", state: "landing", initiative: "app", ticket: "9.9", lane: "someone@host/x", generation: 2, at: new Date().toISOString(), expires: null, ttl: null, branch: "app/9-9", port: 20001, human: false };
+  const stray = (await a.git("commit-tree", tree, "-m", `land app/9.9\n\n${JSON.stringify(record)}`)).trim();
+  await a.git("push", "-q", "--no-verify", "origin", `${stray}:${ref}`);
+
+  const st = expectOk(await a.lanes("status"), "status");
+  assert.equal(st.claims.find((c) => c.initiative === "app")?.state, "landing", "nothing of a folder outside the plan has landed");
+});
+
 test("landed: an initiative whose folder is not on main has nothing landed there, and BMAD is not run for it", TIMEOUT, async (t) => {
   const { w, a } = await landed(t);
   // The owner moves the initiative's folder out of the plan on main.
