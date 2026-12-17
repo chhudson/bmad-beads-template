@@ -83,6 +83,11 @@ test("install: writes the workflow, the lanes command and an AGENTS.md section, 
   const agents = await o.read(AGENTS);
   assert.ok(agents.startsWith("# Our agents\n\nUse tabs.\n\n<!-- bmad-lanes:begin"), "the old text stays first, untouched");
   assert.match(agents, /\.lanes\/lanes claim <ticket>/);
+  // ADR 0007: how a person starts a lane, and what agents in a lane need to know.
+  assert.match(agents, /npx bmad-lanes start <lane> <ticket>/);
+  assert.match(agents, /Agents do not start lanes/);
+  assert.match(agents, /`LANES_PORT` when it is set, else\s+`lane\.port`/);
+  assert.match(agents, /gh's network commands fail inside a lane on macOS/);
   assert.match(agents, /<!-- bmad-lanes:end -->\n$/);
 
   const manifest = JSON.parse(await o.read(MANIFEST)) as { version: string; owned: Record<string, string> };

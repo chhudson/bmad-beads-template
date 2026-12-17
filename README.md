@@ -42,8 +42,9 @@ shared remote already.
    on a public repository, or on a private one with GitHub Pro, Team or Enterprise Cloud. A private
    repository on GitHub Free cannot be protected: the gate still reports on every pull request, but
    a failing gate does not block a merge.
-4. `npx bmad-lanes lane <name>` makes a lane, a worktree in `.lanes/worktrees/<name>`. The Lanes
-   section that `install` adds to `AGENTS.md` says how a lane claims, builds and lands a ticket.
+4. `npx bmad-lanes lane <name>` makes a lane, a worktree in `.lanes/worktrees/<name>`, and
+   `start` (below) makes one and starts it on a ticket. The Lanes section that `install` adds to
+   `AGENTS.md` says how a lane claims, builds and lands a ticket.
 5. A new release reaches a project only through `npx bmad-lanes@<version> update`, run on a branch
    and landed like the install: `.lanes/lanes`, the gate's workflow and the plugin's hooks all run
    the version the project pins.
@@ -51,6 +52,42 @@ shared remote already.
 Looking for the BMAD 6 and beads template? It is v0.x, on the
 [`v0` branch](https://github.com/chhudson/bmad-lanes/tree/v0), and its releases are
 unchanged. [UPGRADING.md](UPGRADING.md) takes a v0.5 project to v1.
+
+## Starting a lane
+
+`npx bmad-lanes@<version> start <lane> <ticket>`, run in the main checkout, starts a lane in one
+step; `/lanes:start` does the same from Claude Code, and runs only when you type it. It reads the
+bmad-lanes version origin/main pins, prints the Claude and GitHub accounts the lane will run as,
+makes the lane's worktree if it is missing, claims the ticket in your shell, and opens Claude Code
+in the lane on `/bmad-build-auto ticket <ticket>`. A refused claim stops it there, with nothing
+opened. `--human` claims as a person and runs `/bmad-build`; `start <lane> --loop` runs the dev
+agent's unattended loop, which claims each ticket itself; `--dry-run` prints what it would do.
+
+`--terminal`, else the environment variable `LANES_TERMINAL`, says where the session opens:
+`herdr` (a Herdr tab), `tmux` (a window in the current tmux session, or in a detached session
+`lanes`), `iterm` (an iTerm2 tab), `terminal` (a Terminal window), `bg` (`claude --bg`, which
+`claude attach` opens), or `none`, the default, which prints the command for you to run. The
+session gets the lane's port in `LANES_PORT` and runs under the lane policy, Claude Code's sandbox
+with the settings [SECURITY.md](SECURITY.md#what-bounds-a-lane) lists. There a command that needs a
+host other than GitHub, npm or PyPI fails: add the host to `sandbox.network.allowedDomains` in your
+own Claude user settings, since a project's `.claude/settings.json` cannot widen the policy.
+
+`start` needs the project on bmad-lanes 1.1.0 or later. It runs on macOS and Linux, and on Windows
+inside WSL2. Each lane draws on your Claude plan's usage, and lanes on one account share its usage
+windows.
+
+## Several accounts
+
+A lane runs as the Claude account and the GitHub account of the shell that ran `start`.
+`CLAUDE_CONFIG_DIR` picks Claude Code's configuration folder and `GH_CONFIG_DIR` gh's, so each
+account gets folders of its own: sign each Claude folder in once, with the browser already signed
+in to that account, and install the `lanes` plugin in each. A `use-<account>` command in your shell
+that exports both variables for the current terminal then makes a `start` typed after it run its
+lane under that account. For an organization whose repositories belong to another GitHub account,
+git can follow the repository instead of the terminal: a `url.insteadOf` rewrite with a credential
+helper for that account, and an `includeIf "hasconfig:remote.*.url:..."` for its commit email.
+`/lanes:accounts` walks through the setup and shows each change before it makes it, and
+`start --dry-run` prints the accounts a lane would use.
 
 ## Licence
 

@@ -10,6 +10,12 @@ Each lane is its own worktree. `npx bmad-lanes lane <name>` makes one in
 `.lanes/worktrees/<name>`, at a fresh origin/main; work there, never in another lane's. The name
 becomes the end of the lane's id, so it must be unique on this machine.
 
+A person starts a lane with `npx bmad-lanes start <lane> <ticket>` in the main checkout. It makes
+the worktree if need be, claims the ticket in the shell, and opens Claude Code in the lane on
+`bmad-build-auto` (`bmad-build` with `--human`) under a sandbox policy; `--loop` opens the dev
+agent's unattended loop instead. Agents do not start lanes: each lane draws on the person's Claude
+usage and works under their GitHub account, so starting one is the person's decision.
+
 1. `.lanes/lanes ready` lists the tickets ready to start on origin/main that no lane holds.
    Never read readiness with `tickets.py next` in your own worktree: it counts work that has not
    landed yet. Work kept outside the plan, in BMAD's `backlog/` (discovered work, deferred
@@ -47,8 +53,16 @@ starts by saying which ticket the lane holds.
 - Test first: write each test before the code it checks, run it, and watch it fail for the reason
   you expect; then write the code that makes it pass. Never weaken, skip or delete a test to make it
   pass. Record each red run in the story's plan.
-- A server you start for a ticket listens on the lane's port, `lane.port` in the output of
-  `.lanes/lanes heartbeat`, so that lanes running side by side never collide.
+- A server you start for a ticket listens on the lane's port, `LANES_PORT` when it is set, else
+  `lane.port` in the output of `.lanes/lanes heartbeat`, so that lanes running side by side never
+  collide.
+- In a lane `bmad-lanes start` opened, commands run in a sandbox: they write only in the worktree,
+  the temporary folder and the lane's own npm and uv caches, and reach only GitHub, npm, PyPI and the hosts in
+  the person's own Claude user settings. A command that needs more fails rather than asking; report
+  it, and the person adds the host to `sandbox.network.allowedDomains` in their user settings (a
+  project's `.claude/settings.json` cannot). gh's network commands fail inside a lane on macOS,
+  where gh cannot verify TLS in the sandbox; a lane needs none of them, since claims and pushes go
+  through git and `.lanes/lanes land` reads gh's token without gh's network.
 - Check, don't assume. When a change relies on a fact about code or a service it did not write
   (an API, a flag, a default, a limit, how a version behaves), check it in this session before
   relying on it: the project's vendored docs if it keeps them, then the library's or vendor's own

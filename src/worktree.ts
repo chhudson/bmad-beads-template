@@ -16,7 +16,7 @@ import { Git } from "./git.ts";
 import { COMMAND, ensureHook, WORKTREES, type Change } from "./install.ts";
 import { openLane } from "./lane.ts";
 
-const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+export const NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 
 export interface LaneSetup {
   ok: true;
@@ -30,7 +30,7 @@ export interface LaneSetup {
 }
 
 /** The main checkout of the clone `cwd` belongs to: the first entry of `git worktree list`. */
-async function mainCheckout(cwd: string): Promise<string> {
+export async function mainCheckout(cwd: string): Promise<string> {
   const r = await new Git(cwd).run(["worktree", "list", "--porcelain"]);
   const first = /^worktree (.+)$/m.exec(r.stdout)?.[1];
   if (r.code !== 0 || !first) throw new Failed("error", `not inside a git repository: ${cwd}`);

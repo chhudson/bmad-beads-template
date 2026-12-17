@@ -8,9 +8,11 @@
  *   update    the same, for a project that has it already
  *   protect   on GitHub, require pull requests and the ticket gate on main
  *   lane      a new lane: a worktree of this clone in .lanes/worktrees/<name>
+ *   start     start a lane: make it if need be, claim its ticket here, open its session
  *   remove-v0 take bmad-beads-template v0 out of a project (UPGRADING.md, steps 2 and 3)
  *
- * Exit 0 done, 1 error, 3 refused (nothing written). `--json` prints one JSON object instead.
+ * Exit 0 done, 1 error, 3 refused (nothing written), 4 (start) the remote could not be reached.
+ * `--json` prints one JSON object instead.
  */
 
 import { parseArgs } from "node:util";
@@ -20,6 +22,7 @@ import { install, InstallRefused, type InstallResult } from "./install.ts";
 import { VERSION } from "./package-info.ts";
 import { protect } from "./protect.ts";
 import { removeV0, RemoveV0Refused, type RemoveV0Result } from "./remove-v0.ts";
+import { start, StartStopped } from "./start.ts";
 import { newLane } from "./worktree.ts";
 
 const HELP = `bmad-lanes ${VERSION}: parallel lanes for a BMAD 7 project
@@ -34,11 +37,20 @@ usage: npx bmad-lanes <command> [options]
   lane <name> [--initiative <folder>]
                                   a new lane: a worktree of this clone in
                                   .lanes/worktrees/<name>, at a fresh origin/main
+  start <lane> <ticket> [--auto | --human] [--terminal <kind>] [--initiative <folder>] [--dry-run]
+  start <lane> --loop [--terminal <kind>] [--dry-run]
+                                  start a lane: make its worktree if need be, claim the
+                                  ticket here, then open Claude Code on it under the lane
+                                  policy (--loop: the dev agent's unattended loop, which
+                                  claims each ticket itself)
   remove-v0 [--dry-run] [--archive <file>]
                                   take bmad-beads-template v0 out of this project:
                                   archive beads, remove v0's files, stage it all,
                                   commit nothing (UPGRADING.md, steps 2 and 3)
 
+  --terminal  where start opens the session: herdr, tmux, iterm, terminal, bg or none
+              (default: LANES_TERMINAL, else none, which prints the command)
+  --human     start: a person builds with bmad-build; --auto (the default) runs bmad-build-auto
   --archive   where remove-v0 puts the beads archive (outside the repository)
   --force     replace owned files that were edited by hand or not written by bmad-lanes
   --dry-run   say what would change, and write nothing
@@ -85,6 +97,10 @@ async function main(argv: string[]): Promise<number> {
       json: { type: "boolean" },
       "require-check": { type: "string", multiple: true },
       initiative: { type: "string" },
+      auto: { type: "boolean" },
+      human: { type: "boolean" },
+      loop: { type: "boolean" },
+      terminal: { type: "string" },
       archive: { type: "string" },
       version: { type: "boolean" },
       help: { type: "boolean", short: "h" },
@@ -105,7 +121,7 @@ async function main(argv: string[]): Promise<number> {
     return command || values.help ? EXIT.ok : EXIT.error;
   }
   const takes = command === "lane" ? 1 : 0;
-  if (rest.length !== takes) {
+  if (command !== "start" && rest.length !== takes) {
     throw new Failed("error", takes ? `usage: bmad-lanes lane <name>` : `bmad-lanes ${command} takes no arguments, got "${rest.join(" ")}"`);
   }
 
@@ -155,6 +171,35 @@ async function main(argv: string[]): Promise<number> {
         console.log(`next: cd ${r.path} && .lanes/lanes ready`);
       });
       return EXIT.ok;
+    }
+    case "start": {
+      if (values.auto && values.human) throw new Failed("error", "--auto and --human exclude each other");
+      if (rest.length < 1 || rest.length > 2) throw new Failed("error", "usage: bmad-lanes start <lane> <ticket> [--auto | --human], or bmad-lanes start <lane> --loop");
+      try {
+        const r = await start(process.cwd(), {
+          lane: rest[0] ?? "",
+          ticket: rest[1] ?? null,
+          loop: values.loop ?? false,
+          human: values.human ?? false,
+          terminal: values.terminal,
+          initiative: values.initiative,
+          dryRun: values["dry-run"] ?? false,
+          say: (line) => {
+            if (!json) console.log(line);
+          },
+        });
+        say(r, () => {
+          for (const n of r.notes) console.log(`note: ${n}`);
+        });
+        return EXIT.ok;
+      } catch (e) {
+        if (!(e instanceof StartStopped)) throw e;
+        say(e.result, () => {
+          for (const n of e.result.notes) console.log(`note: ${n}`);
+          console.error(`bmad-lanes start: ${e.message}`);
+        });
+        return e.code;
+      }
     }
     default:
       throw new Failed("error", `bmad-lanes has no command "${command}"; see bmad-lanes --help`);

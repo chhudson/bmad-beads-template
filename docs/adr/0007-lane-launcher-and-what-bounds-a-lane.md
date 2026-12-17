@@ -154,6 +154,22 @@ bmad-lanes start <lane> <ticket> [--auto | --human] [--terminal <kind>] [--initi
 bmad-lanes start <lane> --loop [--terminal <kind>] [--initiative <folder>] [--dry-run] [--json]
 ```
 
+`start` needs origin/main to pin bmad-lanes 1.1.0 or later, the first release whose rules and
+`lanes` a lane relies on (`LANES_PORT`, subagent workers, and the snapshots described under "The
+lane policy"); with an older pin it refuses and says to run `update` first. It runs npx from a
+folder of the user's own, `~/.cache/bmad-lanes/npx` as the plugin's hooks do, and changes into the
+worktree only for `lanes` itself, so that an `.npmrc` a lane left in its worktree cannot choose
+npm's registry for a run outside the sandbox. Before any git runs, it checks the pointers git would
+follow, reading them as files and as git reads them (the whole file, less trailing CR and LF): the
+main checkout's git folder holds no `commondir`, and for every worktree the main checkout records,
+the worktree's `.git` file names the record and the record's `commondir` leads back. Before 1.1.0
+nothing kept a lane's agent from rewriting them, and git outside the sandbox would follow them to a
+config of the lane's choosing; `start` refuses when any disagrees. It runs only outside the lanes'
+worktrees, since a lane's agent could have made a repository of its own inside one, whose config
+git would obey, and it finds the main checkout from the `.git` folder above where it runs, so it
+runs no git in a folder it has not checked. The
+plugin's hooks and `lanes` itself do not check these pointers yet.
+
 `start` is a command of the installer, like `lane`, and runs in the main checkout. Its `lanes`
 calls run the version origin/main pins (its `.lanes/installed.json`, after a fetch), as
 `npx --yes --package=bmad-lanes@<version> -- lanes`, never the lane's own `.lanes/lanes`: a lane
@@ -164,9 +180,11 @@ that day, as `landing` with exit 0, which would have refused the lane, while 1.0
 
 1. finds the lane's worktree, `.lanes/worktrees/<lane>` of the main checkout, and makes it as
    `bmad-lanes lane <lane>` would when it is missing;
-2. runs `lanes heartbeat` there. If the lane holds a live claim on another ticket, `start`
-   refuses (exit 3) and names that ticket. `lanes claim` does not check this, and a lane builds
-   one ticket at a time;
+2. runs `lanes heartbeat` there. If the lane holds a live claim on another ticket, `held` or
+   `landing`, `start` refuses (exit 3) and names that ticket. `lanes claim` does not check this,
+   and a lane builds one ticket at a time. A lane whose pull request waits for review keeps its
+   branch for the review's fixes, as the `bmad-build-auto` rule already assumes when it halts on
+   another ticket's claim, so the next ticket goes to another lane;
 3. claims in the shell: `lanes claim <ticket>`, with `--human` for `--human` and
    `--initiative` when given. If `lanes` refuses (exit 3) or cannot reach the remote (exit 4),
    `start` prints its JSON, exits with its code, and opens nothing. Claiming a ticket the lane
@@ -191,6 +209,15 @@ env [CLAUDE_CONFIG_DIR=<the caller's>] [GH_CONFIG_DIR=<the caller's>] LANES_PORT
 
 - The variables are set on the command line through `env`, never by inheritance, because tmux and
   Herdr give a new terminal their server's environment.
+- `/lanes:start` runs `start` inside a Claude session, whose environment holds `CLAUDECODE` and
+  `CLAUDE_CODE_*` variables, a messaging token among them, besides `CLAUDE_PID` and
+  `CLAUDE_EFFORT`, that session's process id and effort level. Two terminals would hand that
+  environment on: `bg`, whose `claude` process `start` spawns itself, and `tmux` when `start`
+  starts the tmux server, which copies the environment of the client that started it (tmux
+  3.8a's manual, "GLOBAL AND SESSION ENVIRONMENT"; measured in S3). So `start` removes
+  `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT` and every `CLAUDE_CODE_*` variable from the
+  environment of each program it runs to open a terminal, so that the lane's session neither reads
+  another session's token nor takes itself for a nested one.
 - `CLAUDE_CONFIG_DIR` is passed when the environment `start` runs in has it set, so a lane runs
   under that environment's Claude account. A person with several accounts gives each its own
   configuration folder, as Claude Code's documentation describes. The environment is the Claude
@@ -202,7 +229,9 @@ env [CLAUDE_CONFIG_DIR=<the caller's>] [GH_CONFIG_DIR=<the caller's>] LANES_PORT
 - Before it claims or opens anything, `start` prints the configuration folders it will pass and
   the Claude account and GitHub account they resolve to (`claude auth status` and
   `gh auth status --active` under those variables). `--dry-run` prints the same, and `--json`
-  carries both accounts.
+  carries both accounts. When `claude auth status` reports no sign-in for that folder, `start`
+  stops there (exit 1) and claims nothing, since the session could not build. A GitHub account
+  that is not signed in gets a warning only: a project without a host needs none.
 - `GH_CONFIG_DIR` likewise, so that `land`, which asks `gh auth token` when no token is set
   (`src/github.ts`), and git's gh credential helper act as the caller's GitHub account. Only the
   variables named here cross to the lane. `start` never puts a token on the command line or in
@@ -227,7 +256,7 @@ guess from the terminal it runs in.
 |---|---|
 | `herdr` | a new tab in the space the Herdr window shows, without moving the person there: `herdr-app do tab.new --name "<lane> · ticket <ticket>" --folder <worktree> --argv '<command as a JSON array>' --focus false`. S3 measured that a terminal started with `hc run --no-parent` lives in Herdr's core with no space or tab, so the window never shows it; `hc` "does not arrange windows" (`hc --skill`), and `herdr-app` does. When `herdr-app` reaches no window, the terminal cannot be opened |
 | `tmux` | a new window, `tmux new-window -c <worktree> -n "<lane> · <ticket>" <command>`, in the current tmux session, or in a detached session `lanes` when `start` runs outside tmux |
-| `iterm`, `terminal` | a new tab of iTerm2 or Terminal through `osascript`, running `cd <worktree> && <command>`; macOS only |
+| `iterm`, `terminal` | through `osascript`, macOS only: a new tab of iTerm2's front window (a new window when none is open), or a new Terminal window, since Terminal's `do script` makes no tab (its scripting dictionary); `cd <worktree> && <command>` is typed into the new shell |
 | `bg` | `claude --bg` with the same arguments, run in the worktree; `start` prints the id `claude attach` takes |
 | `none` | `start` prints the folder and the command, for a person to run |
 
@@ -278,9 +307,15 @@ loosen them:
       "allowedDomains": ["github.com", "api.github.com", "raw.githubusercontent.com", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"],
       "allowLocalBinding": true
     },
-    "filesystem": { "allowWrite": ["<npm's cache folder>", "<uv's cache folder>"] }
+    "filesystem": {
+      "allowWrite": ["<the lane's own npm cache>", "<the lane's own uv cache>"],
+      "denyWrite": ["<the files and folders below>"]
+    }
   },
-  "permissions": { "disableBypassPermissionsMode": "disable" },
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "deny": ["Edit(/<each file below>)", "Edit(/<each folder below>/**)"]
+  },
   "env": { "NODE_USE_ENV_PROXY": "1" }
 }
 ```
@@ -290,17 +325,61 @@ The hosts are what `.lanes/lanes` itself needs: GitHub for claims and `land`, np
 declares and `uv` installs. `raw.githubusercontent.com` joined after S1's build: the "check, don't
 assume" rule sends builds to vendors' own files, and the build was refused there 8 times while
 checking GitHub Actions' files and its runner's source. It serves repositories' files, as
-github.com already does. A project's own hosts, such as its test dependencies' registry, go in
-its settings; S1 has still to check that Claude Code adds them to the policy's list rather than
-replacing it (lanes-todo needs none).
+github.com already does. A project's own hosts, such as its test dependencies' registry, cannot
+go in its `.claude/settings.json`: with `allowUnsandboxedCommands` false from `--settings`, Claude
+Code ignores a repository's `allowedDomains` (S1). They go in the person's user settings,
+`sandbox.network.allowedDomains` in `~/.claude/settings.json` of each Claude folder that starts
+lanes, whose entries reach a lane (measured 2026-12-17) and every other session of that person's.
+lanes-todo needs none.
+
+The files and folders, with `<.git>` the main checkout's git folder, which a linked worktree's
+commands can otherwise write (S1), and `<lane>` the lane's worktree:
+
+- files: `<.git>/config`, `config.worktree`, `HEAD`, `index`, `commondir`, `gitdir` and
+  `objects/info/alternates`; `commondir`, `gitdir` and `config.worktree` in every record folder
+  `<.git>/worktrees/<name>`, stale ones and the lane's own included, by exact path and through
+  `<.git>/worktrees/*/`; `<lane>/.git` and `<lane>/.mcp.json`;
+- folders: `<.git>/hooks`, `info`, `modules`, `lanes`, `remotes`, `branches`, `rebase-merge`,
+  `rebase-apply` and `sequencer`, and `<lane>/.claude`.
+
+Programs outside the sandbox read some of what a lane could write: git in the clone, the `lanes`
+that the plugin's hooks, `start` and the person run, and the next Claude Code session in the
+worktree. So a lane may not change the main checkout's configuration, hooks, `HEAD` or `index`;
+point git at another git folder, and so at another config, through a `.git` file, `commondir` or
+`gitdir`, the main checkout's own included; define remotes the old way, or leave the main checkout
+an operation in progress whose todo list runs commands; write bmad-lanes' snapshot cache, `<.git>/lanes`, whose `tickets.py` `lanes` runs; or
+change its Claude Code configuration, `.claude/` and `.mcp.json`, whose hooks and servers Claude
+Code runs outside the sandbox (security reviews of the build's commits, 2026-12-17).
+`denyWrite` binds commands; the `Edit` deny rules bind Claude's own file tools, which run outside
+the sandbox. Claude Code applies `Edit` rules to sandboxed commands as well, so they name nothing
+git writes from the lane: a deny on the whole git folder stopped commits and fetches (measured).
+A wildcard works in `denyWrite` on macOS only, where it covers lanes made after this one started;
+on Linux the exact paths cover the lanes that existed when it started, and Claude Code's own
+protection of those files the rest, which was measured on macOS only. `start` checks every lane's
+pointers each time it runs.
+Claude Code already refuses sandboxed commands' writes to `config`, `config.worktree`, `hooks`,
+the worktree's `.git` file, its `commondir` and `gitdir`, `.claude/` and `.mcp.json`; the policy
+names the ones in its reach as well, so that a change to that default does not open them. With the
+cache closed, `lanes` in a lane reads a snapshot the cache already holds, which only a `lanes`
+outside the sandbox can have written, or makes one of its own in the temporary folder.
 
 S1's probes, three short sessions run under the policy in lane `a` on 2026-12-16, measured each of
 the rest:
 
-- `allowWrite` holds npm's and uv's caches, which `start` asks the tools for (`npm config get
-  cache`, `uv cache dir`) rather than assuming. Without them, `.lanes/lanes heartbeat` failed with
+- `allowWrite` needs an npm cache and a uv cache. Without one, `.lanes/lanes heartbeat` failed with
   npm's `EPERM` writing `~/.npm`, and `uv run` of `tickets.py` failed with "Could not acquire lock"
-  on `~/.cache/uv`; with them, both passed.
+  on `~/.cache/uv`; with them, both passed. S1 allowed the person's own caches. They are the lane's
+  own now: npx keeps runnable installs in npm's cache (`_npx/*/node_modules/bmad-lanes`) and uv its
+  environments in uv's (`environments-v2`), and the plugin's hooks, `start`, the person's
+  npx-launched MCP servers and the person run those outside the sandbox (security review of the
+  push of the build, 2026-12-17). `start` writes `~/.cache/bmad-lanes/lanes/<key>/env.sh`, which
+  exports `npm_config_cache` and `UV_CACHE_DIR` to that folder's `npm` and `uv`, and passes it as
+  `CLAUDE_ENV_FILE`, a script Claude Code runs before each Bash command alone [env-vars]. Settings
+  `env` would not do: it reaches "every session and its subprocesses" [settings-reference], MCP
+  servers and hooks among them. The policy allows writes to those two caches only, and denies the
+  `env.sh` to Claude's file tools. Measured: the lane's Bash commands got its caches, `heartbeat`
+  and `uv run tickets.py` filled them from empty, and writes to `~/.npm/_npx`, `~/.cache/uv` and
+  the `env.sh` were refused.
 - A commit, a fetch and a dry-run push in the linked worktree needed no write path: the sandbox
   already lets a worktree's commands write the main checkout's `.git`, except `.git/hooks`.
 - `allowLocalBinding` lets a command listen on a port and connect to localhost. lanes-todo's tests
@@ -324,9 +403,14 @@ the rest:
 What the lane policy bounds:
 
 - Commands, and every program they start, `node -e` included, write only inside the lane's
-  worktree, the temporary folder and the paths above, and connect only to the hosts above. Nothing
-  retries them outside the sandbox, and the session does not start when the sandbox cannot.
-- The session cannot switch to `bypassPermissions`.
+  worktree, the temporary folder, the main checkout's git folder less the paths `denyWrite` names,
+  and the caches above, and connect only to the hosts above and the person's own. Nothing retries
+  them outside the sandbox, and the session does not start when the sandbox cannot.
+- The session cannot switch to `bypassPermissions`. Asked for at the start, it is ignored, and the
+  session runs in the person's default mode (S1).
+- Neither a command nor Claude's file tools can change the lane's Claude Code configuration
+  (`.claude/`, `.mcp.json`), the main checkout's git configuration and hooks, or bmad-lanes'
+  snapshot cache, which programs outside the sandbox act on.
 - Other processes' arguments and starting environment, as measured on macOS (S2): `ps` could not
   run and `pgrep` failed, and of 976 other processes a sandboxed command could read 3 through
   `sysctl(KERN_PROCARGS2)`, 2 of them its own parent processes inside the sandbox; outside the
@@ -341,20 +425,33 @@ What it does not bound:
   govern the file tools; hooks and servers run with the owner's access. `auto` mode's classifier
   reviews actions, but it is a model's judgement, and by default it lets pushes and pull requests
   through.
-- Sandboxed commands can read most of the owner's files. S1 has still to check whether
-  `permissions.blockReadsOutsideWorkingDirectories` can join the policy without breaking a lane; it
-  would keep a lane out of the owner's other projects.
+- Sandboxed commands can read most of the owner's files, the owner's other projects included.
+  `permissions.blockReadsOutsideWorkingDirectories` would stop that, and S1 measured what it takes:
+  `allowRead` for npm's cache, uv's cache, uv's Python installations, gh's configuration folder and,
+  on macOS, `~/Library/Keychains`. The policy leaves it out for now (decided 2026-12-17): five
+  machine-specific paths, one of them the Keychain's folder, and Linux unmeasured. It is revisited
+  with the separate GitHub identity for agents.
 - Services on localhost. With `allowLocalBinding`, a lane's commands can connect to any port on
   localhost, so a local service that asks for no authentication, such as a debugger, can act for
   them outside the sandbox (Claude Code's docs, "A command fails to reach a server on localhost"),
   and a server a lane starts on a non-loopback address accepts connections from other machines.
-- The main checkout's `.git`, which a linked worktree's commands can write, since its commits are
-  written there. Claude Code's docs warn that a sandboxed command that can write a repository's
-  `.git` can plant files that git later runs outside the sandbox, for the person, Claude Code or
-  CI [sandbox-reference, "Git data written inside the sandbox"]. S1 measured that `.git` itself and
-  `.git/info` are writable from the lane and `.git/hooks` is not. Whether `denyWrite` can narrow
-  the rest to the object store and the lane's own refs and worktree folder, without breaking a
-  commit, is not measured yet.
+- Most of the main checkout's `.git`, which a linked worktree's commands write, since its commits
+  are written there. Claude Code's docs warn that a sandboxed command that can write a
+  repository's `.git` can plant files that git later runs outside the sandbox, for the person,
+  Claude Code or CI [sandbox-reference, "Git data written inside the sandbox"]. The policy denies
+  writes to its configuration, hooks, pointer files and more (see the lists above); the object
+  store, refs, `packed-refs`, logs and every lane's worktree folder stay writable, so a lane can
+  move any branch of the clone, its own or another lane's.
+- The object store's content. git hands back what an object file holds without checking it
+  against its id: in a throwaway repository, after a committed blob's file was rewritten,
+  `git cat-file -p`, `git show` and `git archive` all returned the new content, and only
+  `git fsck` reported "hash-path mismatch" (measured 2026-12-17). A lane must write the store to
+  commit, so it can replace the content of any object the clone already has. Anything checked out
+  of the clone later outside the sandbox, by the person in the main checkout or by another lane's
+  claim, can then carry the lane's content. `lanes` builds its snapshots from objects it checks
+  against their ids, so it refuses rather than runs a changed `tickets.py`; nothing else checks.
+  `git fsck` finds such a change. Bounding it needs an object store per lane, one a lane can read
+  but not write, or a clone per lane in place of a worktree: a question for a later ADR.
 - GitHub. A lane needs the owner's GitHub credentials to claim and to land, and git's and gh's stay
   readable in the sandbox. With them a lane can do whatever the owner's account can, such as merge
   a pull request, or change main's ruleset when the owner is an admin. The rule that agents never
@@ -419,15 +516,30 @@ run, so no test opens a real session or terminal. Each stub records its argument
 environment. The tests check that:
 
 - `start` runs `lanes` at the version origin/main pins, also when the lane's own `.lanes/lanes`
-  pins another;
-- the policy's write paths are the caches npm and uv report, not fixed paths;
+  pins another, with npx started in the user's own folder and `lanes` in the lane;
+- `start` refuses an origin/main that pins a version older than 1.1.0;
+- `start` refuses, before any git or `lanes` runs, when any recorded lane's `.git` file or
+  `commondir` disagrees with the main checkout's record, read as git reads it, or the main
+  checkout's git folder holds a `commondir`;
+- `start` refuses to run inside a lane's worktree, a repository a lane made there included, and
+  runs no git first;
+- the policy names the pointer files of a stale record, which a dry run or `--loop` does not prune;
+- `lanes` works in a lane whose snapshot cache it cannot write, and writes nothing there;
+- the policy's write paths are the lane's own npm and uv caches, which its `env.sh` gives its Bash
+  commands through `CLAUDE_ENV_FILE`, never the person's;
+- `lanes` refuses a snapshot whose objects do not match their ids, and runs none of it;
 - `start` prints the configuration folders and accounts it will use before it claims, and
   `--dry-run` prints them too;
 - a refused or unreachable claim opens nothing and exits with lanes' code;
 - a lane holding another ticket is refused before any claim;
 - each terminal kind gets its command line, with `LANES_PORT`, `CLAUDE_CONFIG_DIR` and
   `GH_CONFIG_DIR` set through `env`, and no other variable of the caller's;
-- the policy passed with `--settings` is the one above;
+- `bg`, and a tmux server that `start` starts, get no `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT`
+  or `CLAUDE_CODE_*` variable;
+- a lane whose claim on another ticket is `landing` is refused, like one that is `held`;
+- a Claude folder that is not signed in stops `start` before the claim;
+- the policy passed with `--settings` is the one above, its `denyWrite` and `deny` naming the main
+  checkout's git folder and the lane's worktree;
 - a terminal that fails leaves the claim and prints the command;
 - `--loop` refuses while the lane holds a claim;
 - `--dry-run` writes no claim;
@@ -454,30 +566,86 @@ it informs is built, and a result that contradicts a decision above goes back to
   that asked to run outside the sandbox, no permission denial and no refused write. The sandbox
   refused two things, and the build worked around both: `raw.githubusercontent.com`, 8 times,
   which the policy now allows; and gh's calls to GitHub's API, 12 times, failing TLS as the probes
-  had shown. Still open: whether a project's `allowedDomains` add to the
-  policy's, whether `disableBypassPermissionsMode` holds from `--settings`, whether
-  `blockReadsOutsideWorkingDirectories` leaves a lane working, whether an organization account's
-  managed settings or policy limits change the policy, and how far `denyWrite` can narrow the
-  writes to the main checkout's `.git`.
+  had shown.
+- S1's remainder, measured 2026-12-17 with Claude Code 2.1.351, in probe sessions run like S1's in
+  lane `a` (Haiku, `auto` mode, the policy through `--settings`, one script whose rows print exit
+  codes and the first line of each error):
+  - A project's `allowedDomains` do not reach a lane. With a `.claude/settings.json` in the lane
+    allowing `example.com`, the proxy refused it (`CONNECT tunnel failed, response 403`); in a
+    control run whose `--settings` left out `allowUnsandboxedCommands: false`, the same entry let
+    the connection through. Claude Code's documentation says so: once `allowUnsandboxedCommands`
+    is `false` from managed settings or `--settings`, it ignores a repository's `allowedDomains`,
+    `allowWrite`, `excludedCommands` and `allowLocalBinding` [sandbox-admin-config, "Limit how a
+    repository can loosen Bash sandboxing"].
+  - `disableBypassPermissionsMode` holds from `--settings`, without refusing. Asked for with
+    `--permission-mode bypassPermissions` or `--dangerously-skip-permissions`, the session started,
+    exited 0 and reported `permissionMode: auto`, the person's default; with the key left out of
+    the same policy, both reported `bypassPermissions`.
+  - `blockReadsOutsideWorkingDirectories` breaks a lane as the policy stands. It kept the lane from
+    reading another project's file, but npx failed with `EPERM` on npm's cache, uv could not lock
+    its cache, and git's gh credential helper could not read `~/.config/gh`, so fetch and push
+    failed: `allowWrite` does not re-open a path for reading under the block. With
+    `sandbox.filesystem.allowRead` naming npm's cache, uv's cache, uv's Python installations
+    (`uv python dir`), gh's configuration folder and `~/Library/Keychains`, where gh's token is,
+    every row passed and the other project stayed unreadable.
+  - An organization account: slide3, a Team plan, has empty managed settings, and its policy limits
+    cover features outside the sandbox (remote control, computer use, connector uploads). Under it
+    the policy behaved as under the personal account, and both ways of asking for bypass again
+    reported `auto`.
+  - The main checkout's `.git`: Claude Code already refuses writes to its `config`, as to `hooks`.
+    Its `HEAD`, `packed-refs`, `info/`, `objects/` and the lane's own `worktrees/a/` were writable.
+    With `sandbox.filesystem.denyWrite` naming the main checkout's `config`, `hooks`, `info`,
+    `HEAD` and `index`, all five refused writes, and a commit, a fetch, a dry-run push,
+    `heartbeat`, `update-ref` and `worktree prune` in the lane still passed. The object store,
+    refs, `packed-refs` and other lanes' worktree folders stay writable.
+- After the security reviews of the build's first three commits, 2026-12-17, in lane `a` with Claude Code
+  2.1.351: Claude Code refused a sandboxed command's writes to the worktree's `.git` file, its
+  `worktrees/a/commondir`, `gitdir` and `config.worktree`, a new folder under `worktrees/`, the
+  lane's `.claude/settings*.json`, `.claude/skills`, `.claude/agents`, `.claude/commands` and
+  `.mcp.json`. It allowed a new `.npmrc` in the worktree, new folders at the top of the main
+  checkout's `.git`, and writes into `<.git>/lanes/trees`, an existing snapshot's `tickets.py`
+  included. Claude's Write tool, in `auto` mode, created a skill under the lane's `.claude/skills`
+  with no denial. Under the policy above, the Write tool was refused for `.claude/skills` and
+  `.mcp.json` ("File is in a directory that is denied by your permission settings"), a sandboxed
+  `mkdir` in the snapshot cache failed, and this build's `lanes ready`, with no snapshot of main
+  cached, answered from a snapshot of its own and left the cache as it was. A first version of the
+  rules denied `Edit` on the whole of `<.git>`, to keep the Write tool out of it: the Write tool was
+  refused there, but `git commit` and `git fetch` in the lane failed too (`index.lock` and
+  `FETCH_HEAD` in `worktrees/a/`, "Operation not permitted"), since Claude Code applies `Edit` rules
+  to sandboxed commands. With the rules above, the commit, a fetch and a dry-run push passed, a
+  write to `worktrees/a/commondir` was refused, and the Write tool was refused in `<.git>/info`.
+  With the list above, after the third review, the same git commands and `heartbeat` passed and a
+  `mkdir` under the main checkout's `.git/remotes` was refused.
 - S2, other processes on macOS, measured 2026-12-16 in the same probes (macOS 27.2.1, Claude Code
   2.1.348): `ps` could not run (`operation not permitted`) and `pgrep` failed (`sysmond service not
   found`). A Python probe tried `sysctl(KERN_PROCARGS2)` on every live process and counted
   successes, printing no contents: 3 of 976 inside the sandbox, 2 of them its own parent processes
   inside the sandbox; 676 of 970 for the same probe run outside it. See "What bounds a lane".
+  Measured again on 2026-12-17 with Claude Code 2.1.351: 3 of 997, 2 of them its own parents.
 - S3, terminals. Measured: a terminal from `hc run --no-parent` has no space or tab in the Herdr
   window, and `herdr-app do terminal.keep --terminal <t> --place tab` gives an existing one a tab;
-  `herdr-app do tab.new --argv` starts one in a tab, which is how the S1 build was opened. Still
-  open: a tmux window with the `env` prefix, the macOS Automation prompt `osascript` raises the
-  first time, `claude --bg` staying in the lane's worktree, and whether `/lanes:start` can open a
-  terminal from a sandboxed session.
+  `herdr-app do tab.new --argv` starts one in a tab, which is how the S1 build was opened.
+  Measured 2026-12-17 with tmux 3.8a, on a server of its own (`-L`): a session and a window started
+  with the `env` prefix as separate arguments read the prefix's value and began in the `-c` folder;
+  the server's first window also read a variable set only in the environment of the client that
+  started the server, `CLAUDECODE` among them, and a later window did not read one set only in the
+  second client's. Measured 2026-12-17 with Claude Code 2.1.351: `claude --bg`, run in lane `a`
+  under the policy with `CLAUDECODE`, `CLAUDE_PID`, `CLAUDE_EFFORT` and every `CLAUDE_CODE_*`
+  variable removed, printed `backgrounded · <id> · <name>` and the commands that take the id;
+  `claude agents` recorded the lane's worktree as its folder, and its Bash `pwd` printed the lane,
+  so it made no worktree of its own. A control run with those variables left in started and ran
+  there too: removing them is for the messaging token's sake, not needed to start. Still open: the
+  macOS Automation prompt `osascript` raises the first time, and whether `/lanes:start` can open a
+  terminal from a sandboxed session, which needs a release on npm and runs in the field test.
 - S4, `--loop`: one ticket through the dev agent's loop with its worker as a subagent, under the
   policy. This one runs after the build, in the field test.
 
 ## Consequences
 
 - A lane starts with one command, and a refusal stays in the shell that asked for it.
-- A lane's commands that need another host or another path fail instead of prompting. The project
-  adds the host or path to its own settings.
+- A lane's commands that need another host or another path fail instead of prompting. A project's
+  own settings cannot add one; the person adds the host to their user settings, where it reaches
+  their other sessions too.
 - A person who works under several Claude or GitHub accounts moves from switching them for the
   whole machine to one configuration folder per account, with the `lanes` plugin installed in each
   Claude folder. bmad-lanes ships the guidance, not the configuration.
@@ -494,7 +662,11 @@ it informs is built, and a result that contradicts a decision above goes back to
 - A lane holds the owner's GitHub credentials. Merging stays the owner's by rule, as in ADR 0001,
   and a separate identity for agents waits until before `--loop` runs unattended overnight or a
   second person joins.
-- A lane writes the main checkout's `.git`, which the sandbox does not fully protect.
+- A lane writes the main checkout's object store and refs, which the sandbox does not protect: it
+  can move branches, and replace the content of objects the clone already has. `lanes` checks
+  the objects it runs; nothing else does until a later ADR gives lanes an object store of their
+  own.
+- Each lane downloads the pinned bmad-lanes and `tickets.py`'s PyYAML once, into caches of its own.
 - `start` runs on macOS and Linux, and on Windows only inside WSL2, where Claude Code's sandbox
   runs. `iterm` and `terminal` are macOS only.
 - bmad-lanes now writes command lines for programs it does not own: Claude Code, `herdr-app`, tmux
@@ -513,6 +685,9 @@ it informs is built, and a result that contradicts a decision above goes back to
 | denying `ps`, `pgrep`, `env` and `printenv` | rejected as a boundary: rules match a command as written, and the read is a system call |
 | `--dangerously-skip-permissions` | rejected: Claude Code's help recommends it "only for sandboxes with no internet access", and a lane needs GitHub |
 | sandbox settings written into the project's `.claude/settings.json` | rejected: a file the project owns, read by every session there; `--settings` writes nothing |
+| a project's own hosts in its `.claude/settings.json` | not possible: under the policy Claude Code ignores a repository's `allowedDomains` (S1, and its documentation) |
+| a file of hosts on origin/main that `start` reads, or a `--allow-host` flag | deferred: user settings suffice while no project needs a host of its own (decided 2026-12-17) |
+| `permissions.blockReadsOutsideWorkingDirectories` in the policy | deferred: it works only with five machine-specific `allowRead` paths, the Keychain's folder among them (S1); revisited with the agents' GitHub identity |
 | wrapping `claude` in sandbox-runtime with an edited profile | not needed while S2's result holds; it would mean editing a generated profile and nesting one sandbox in another |
 | a separate macOS user, or a container, for lanes | documented as the way for a project that needs it; not built |
 | guessing the terminal from the environment | rejected: an explicit setting behaves the same in Herdr, Ghostty, tmux and over SSH |
@@ -528,6 +703,9 @@ it informs is built, and a result that contradicts a decision above goes back to
 | `gh *` in `excludedCommands`, so that gh works in a lane | rejected after S1: it runs gh with the owner's full access, and a lane needs no gh |
 | `hc run` to open a Herdr terminal | replaced after S3: its terminal gets no tab in the Herdr window |
 | fixed cache paths, `~/.npm` and `~/.cache/uv`, in the policy | rejected: npm and uv each report their cache, which a person may have moved |
+| the person's npm and uv caches in `allowWrite`, as S1 ran | replaced after the security review: a lane could change installs and environments that run outside the sandbox; each lane has caches of its own |
+| the lane's caches through settings `env` | rejected: settings `env` reaches the session's MCP servers and hooks, outside the sandbox; `CLAUDE_ENV_FILE` reaches Bash commands alone |
+| an object store per lane, or a clone per lane | deferred to a later ADR: it would bound what a lane can change in objects the clone already has |
 
 ## Settled with the owner (2026-12-16)
 
@@ -547,3 +725,17 @@ it informs is built, and a result that contradicts a decision above goes back to
    from `herdr-app`; process reading on macOS moves to bounded and localhost to not bounded.
 6. After S1's build, at the owner's request: `raw.githubusercontent.com` joins the policy's hosts,
    and the build's results are recorded under "Measurements".
+7. On the build plan, 2026-12-17: a `landing` claim on another ticket refuses `start`, as a
+   `held` one does; a Claude folder with no sign-in stops `start` before the claim, and a GitHub
+   account with none gets a warning; `start` removes `CLAUDECODE` and `CLAUDE_CODE_*` from the
+   environment it hands to `bg` and to a tmux server it starts ("The session's command").
+8. After S1's remainder, 2026-12-17: a project's hosts go in the person's user settings, since a
+   project's own settings cannot reach a lane; the policy gains `denyWrite` for the main
+   checkout's `config`, `hooks`, `info`, `HEAD` and `index`; `blockReadsOutsideWorkingDirectories`
+   stays out of the policy; `start` also removes `CLAUDE_PID` and `CLAUDE_EFFORT` where it removes
+   `CLAUDE_CODE_*`.
+9. After the security review of the build's push, 2026-12-17: each lane gets npm and uv caches of
+   its own, given to its Bash commands alone through `CLAUDE_ENV_FILE`; `lanes` builds its
+   snapshots from objects it checks against their ids; and a lane's power to replace objects in
+   the clone's shared store is recorded as not bounded, with an object store per lane, or a clone
+   per lane, left to a later ADR.

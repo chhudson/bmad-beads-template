@@ -74,6 +74,8 @@ test("rules: the build skills and the dev agent resolve with the lanes instructi
     assert.match(facts, /test first/i, `${skill}: the test-first rule`);
     assert.match(facts, /watch it fail/, `${skill}: a test is seen failing before the code`);
     assert.match(facts, /lane\.port/, `${skill}: servers listen on the lane's port`);
+    // ADR 0007: a lane bmad-lanes start opens has its port in LANES_PORT, which comes first.
+    assert.match(facts, /`LANES_PORT` when it is set, else `lane\.port`/, `${skill}: LANES_PORT first`);
     assert.match(facts, /check, don't assume/, `${skill}: facts about others' code are checked, not remembered`);
     assert.match(facts, /Record each such fact in the plan with where you checked it/, `${skill}: the evidence is recorded`);
   }
@@ -85,6 +87,11 @@ test("rules: the build skills and the dev agent resolve with the lanes instructi
 
   const dev = await resolve(o, "bmad-agent-dev");
   assert.match(String(surface(dev, "workflow")["unattended_before"]), /\.lanes\/lanes ready` instead of `tickets\.py next`/);
+  // ADR 0007, "--loop": under the lane policy a new claude process can neither write its folder nor
+  // reach the API, so each worker is a subagent, never BMAD's default headless or background session.
+  const worker = String(surface(dev, "workflow")["unattended_worker"]);
+  assert.match(worker, /subagent/);
+  assert.doesNotMatch(worker, /headless or background session/, "BMAD's own default is replaced");
   assert.match(JSON.stringify(surface(dev, "agent")["persistent_facts"]), /never approve, merge or arm auto-merge/);
 });
 
