@@ -164,8 +164,10 @@ follow, reading them as files and as git reads them (the whole file, less traili
 main checkout's git folder holds no `commondir`, and for every worktree the main checkout records,
 the worktree's `.git` file names the record and the record's `commondir` leads back. Before 1.1.0
 nothing kept a lane's agent from rewriting them, and git outside the sandbox would follow them to a
-config of the lane's choosing; `start` refuses when any disagrees. It finds the main checkout from
-the `.git` folder above where it runs, so it runs no git in a folder it has not checked. The
+config of the lane's choosing; `start` refuses when any disagrees. It runs only outside the lanes'
+worktrees, since a lane's agent could have made a repository of its own inside one, whose config
+git would obey, and it finds the main checkout from the `.git` folder above where it runs, so it
+runs no git in a folder it has not checked. The
 plugin's hooks and `lanes` itself do not check these pointers yet.
 
 `start` is a command of the installer, like `lane`, and runs in the main checkout. Its `lanes`
@@ -334,8 +336,8 @@ The files and folders, with `<.git>` the main checkout's git folder, which a lin
 commands can otherwise write (S1), and `<lane>` the lane's worktree:
 
 - files: `<.git>/config`, `config.worktree`, `HEAD`, `index`, `commondir`, `gitdir` and
-  `objects/info/alternates`; `commondir`, `gitdir` and `config.worktree` in every worktree's
-  `<.git>/worktrees/<name>`, the lane's own included, by exact path and through
+  `objects/info/alternates`; `commondir`, `gitdir` and `config.worktree` in every record folder
+  `<.git>/worktrees/<name>`, stale ones and the lane's own included, by exact path and through
   `<.git>/worktrees/*/`; `<lane>/.git` and `<lane>/.mcp.json`;
 - folders: `<.git>/hooks`, `info`, `modules`, `lanes`, `remotes`, `branches`, `rebase-merge`,
   `rebase-apply` and `sequencer`, and `<lane>/.claude`.
@@ -347,7 +349,7 @@ point git at another git folder, and so at another config, through a `.git` file
 `gitdir`, the main checkout's own included; define remotes the old way, or leave the main checkout
 an operation in progress whose todo list runs commands; write bmad-lanes' snapshot cache, `<.git>/lanes`, whose `tickets.py` `lanes` runs; or
 change its Claude Code configuration, `.claude/` and `.mcp.json`, whose hooks and servers Claude
-Code runs outside the sandbox (security reviews of the build's first three commits, 2026-12-17).
+Code runs outside the sandbox (security reviews of the build's commits, 2026-12-17).
 `denyWrite` binds commands; the `Edit` deny rules bind Claude's own file tools, which run outside
 the sandbox. Claude Code applies `Edit` rules to sandboxed commands as well, so they name nothing
 git writes from the lane: a deny on the whole git folder stopped commits and fetches (measured).
@@ -498,7 +500,10 @@ environment. The tests check that:
 - `start` refuses an origin/main that pins a version older than 1.1.0;
 - `start` refuses, before any git or `lanes` runs, when any recorded lane's `.git` file or
   `commondir` disagrees with the main checkout's record, read as git reads it, or the main
-  checkout's git folder holds a `commondir`, also when it runs inside a lane;
+  checkout's git folder holds a `commondir`;
+- `start` refuses to run inside a lane's worktree, a repository a lane made there included, and
+  runs no git first;
+- the policy names the pointer files of a stale record, which a dry run or `--loop` does not prune;
 - `lanes` works in a lane whose snapshot cache it cannot write, and writes nothing there;
 - the policy's write paths are the caches npm and uv report, not fixed paths;
 - `start` prints the configuration folders and accounts it will use before it claims, and

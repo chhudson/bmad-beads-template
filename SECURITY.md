@@ -45,8 +45,9 @@ commit status anyone with push access posts under that name. Checks you add with
 Before any git runs, `start` reads, as files and as git reads them, the pointers git would
 follow: it refuses a main checkout whose git folder holds a `commondir`, and any lane whose `.git`
 file or `commondir` disagrees with the main checkout's record of it, since git would follow either
-to a config of the lane's choosing. It finds the main checkout from the `.git` folder above where it
-runs, so no git runs in a folder it has not checked. The plugin's hooks and `lanes` do not check
+to a config of the lane's choosing. It runs only outside the lanes' worktrees, where a lane's agent
+could have made a repository whose config git would obey, and finds the main checkout from the
+`.git` folder above where it runs, so no git runs in a folder it has not checked. The plugin's hooks and `lanes` do not check
 these pointers yet. Then, in the main checkout, it runs git (a fetch, and `worktree add` for a new
 lane); `claude auth
 status` and `gh auth status --active` under your `CLAUDE_CONFIG_DIR` and `GH_CONFIG_DIR`, to show the

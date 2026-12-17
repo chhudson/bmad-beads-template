@@ -199,17 +199,19 @@ async function readPointer(file: string, prefix = ""): Promise<string | null> {
  * worktree is gone is skipped, as `git worktree prune` would remove it. Returns each worktree's
  * `.git` path, resolved, with its record.
  */
-async function checkedRecords(gitDir: string): Promise<Map<string, string>> {
+/** Every folder under `<gitDir>/worktrees`, whatever state its record is in. */
+async function recordFolders(gitDir: string): Promise<string[]> {
   const records = join(gitDir, "worktrees");
-  let names: string[] = [];
   try {
-    names = await readdir(records);
+    return (await readdir(records)).map((n) => join(records, n));
   } catch {
-    names = [];
+    return [];
   }
+}
+
+async function checkedRecords(gitDir: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  for (const name of names) {
-    const d = join(records, name);
+  for (const d of await recordFolders(gitDir)) {
     const back = await readPointer(join(d, "gitdir"));
     if (back === null) continue;
     const dotGit = resolve(d, back);
@@ -350,8 +352,13 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   const what = o.loop ? "the dev agent's unattended loop" : `ticket ${o.ticket}`;
   o.say(`bmad-lanes start: lane ${o.lane}, ${what} (${r.mode})${o.dryRun ? "; dry run: nothing is made, claimed or opened" : ""}`);
 
-  // The main checkout, found by reading files: no git runs in the folder start was called from,
-  // which may be a lane whose pointers are yet to be checked.
+  // The main checkout, found by reading files: no git runs before the checks. start runs nowhere
+  // inside a lane, where the nearest git folder above could be a repository a lane's agent made,
+  // whose config git would obey (security review of d5efcb0). The folder found is this one or
+  // above it, so outside a lane whenever this one is.
+  const insideLane = (p: string): boolean => `${real(p)}/`.includes(`/${WORKTREES}/`);
+  const notInLane = `start runs in the main checkout, not inside a lane's worktree (${WORKTREES}/): cd to the main checkout and run it there`;
+  if (insideLane(cwd)) throw new Failed("error", notInLane);
   const above = gitFolderAbove(cwd);
   if (!above) throw new Failed("error", `not inside a git checkout: ${cwd}`);
   checkMainGitDir(above);
@@ -436,10 +443,11 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   r.port = port;
 
   const name = o.loop ? `${o.lane} · loop` : `${o.lane} · ticket ${o.ticket}`;
-  // Again, as a lane made just now has a record of its own.
+  // Again, as a lane made just now has a record of its own. The policy names every record folder,
+  // stale or not: a dry run or --loop prunes none.
   const recorded = await checkedRecords(gitDir);
   const own = recorded.get(real(join(r.worktree.path, ".git"))) ?? join(gitDir, "worktrees", o.lane);
-  const laneGitDirs = [...recorded.values(), own];
+  const laneGitDirs = [...(await recordFolders(gitDir)), own];
   const policy = lanePolicy({ ...(await cacheFolders(root)), gitDir, worktree: r.worktree.path, laneGitDirs });
   const vars = [
     ...(process.env["CLAUDE_CONFIG_DIR"] ? [`CLAUDE_CONFIG_DIR=${process.env["CLAUDE_CONFIG_DIR"]}`] : []),

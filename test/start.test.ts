@@ -391,6 +391,22 @@ test("start --human: a person's claim, bmad-build, and the person's own permissi
     mode: "human",
     prompt: `/bmad-build ticket ${T.contract}`,
   });
+  // A lane whose folder was removed without `git worktree prune` leaves its record. A worktree add
+  // or a claim prunes it, but a dry run or --loop on an existing lane does neither, and the policy
+  // still names its pointer files (security review of d5efcb0).
+  const gone = await run(process.execPath, [START, "lane", "gone", "--json"], { cwd: x.w.owner.dir, env: x.w.env });
+  assert.equal(gone.code, 0, gone.stdout + gone.stderr);
+  await (await import("node:fs/promises")).rm(worktree(x, "gone"), { recursive: true, force: true });
+  const dry = await start(x, ["a", T.contract, "--human", "--dry-run", "--json"]);
+  assert.equal(dry.code, 0, said(dry));
+  assert.ok(existsSync(join(x.gitDir, "worktrees", "gone")), "the stale record is still there");
+  checkSession(x, (dry.json?.["session"] as { argv: string[] }).argv, {
+    lane: "a",
+    vars: [],
+    name: "a · ticket 1.1",
+    mode: "human",
+    prompt: `/bmad-build ticket ${T.contract}`,
+  });
 });
 
 test("start: tmux, in the current session or a detached session `lanes`, without the caller session's variables", TIMEOUT, async (t) => {
@@ -593,16 +609,34 @@ test("start: refuses a lane whose git pointers disagree with the main checkout's
     assert.deepEqual(lanesCalls(x), [], `${what}: no lanes ran in the lane`);
     assert.deepEqual(opened(x), [], what);
   }
-  // Every lane the main checkout records is checked, not only the one being started, and start runs
-  // no git in the folder it was called from: here, the tampered lane itself.
+  // Every lane the main checkout records is checked, not only the one being started.
   await writeFile(dotGit, `gitdir: ${elsewhere}\n`);
   await x.s.reset();
-  const fromLane = await run(process.execPath, [START, "start", "b", T.badge, "--terminal", "herdr", "--json"], { cwd: wt, env: startEnv(x) });
+  const other = await start(x, ["b", T.badge, "--terminal", "herdr", "--json"]);
   await writeFile(dotGit, original);
-  assert.equal(fromLane.code, 1, `another lane, from inside the tampered one: exit ${fromLane.code} ${fromLane.stdout}${fromLane.stderr}`);
-  assert.match(fromLane.stdout, /git pointers of .*worktrees\/a disagree/);
+  assert.equal(other.code, 1, `another lane, with lane a tampered: ${said(other)}`);
+  assert.match(String(other.json?.["message"]), /git pointers of .*worktrees\/a disagree/);
   assert.equal(existsSync(worktree(x, "b")), false, "nothing made");
   assert.deepEqual(opened(x), []);
+
+  // start runs only in the main checkout, never inside a lane, where a lane's agent could have made a
+  // repository of its own whose config git would obey: this one's uploadpack runs on a fetch
+  // (security review of d5efcb0). The planted command only touches a marker.
+  const nested = join(wt, "sub");
+  const marker = join(x.w.root, "uploadpack-ran");
+  await check("git", ["init", "-q", nested], { cwd: x.w.root, env: x.w.env });
+  await check("git", ["-C", nested, "remote", "add", "origin", x.w.origin], { cwd: x.w.root, env: x.w.env });
+  await check("git", ["-C", nested, "config", "remote.origin.uploadpack", `touch ${JSON.stringify(marker)} && git-upload-pack`], { cwd: x.w.root, env: x.w.env });
+  for (const cwd of [wt, nested]) {
+    await x.s.reset();
+    const inside = await run(process.execPath, [START, "start", "b", T.badge, "--terminal", "herdr", "--json"], { cwd, env: startEnv(x) });
+    assert.equal(inside.code, 1, `from ${cwd}: exit ${inside.code} ${inside.stdout}${inside.stderr}`);
+    assert.match(inside.stdout, /start runs in the main checkout, not inside a lane/);
+    assert.equal(existsSync(marker), false, `from ${cwd}: no git ran under a lane's config`);
+    assert.equal(existsSync(worktree(x, "b")), false);
+    assert.deepEqual(opened(x), []);
+  }
+  await (await import("node:fs/promises")).rm(nested, { recursive: true, force: true });
 
   await x.s.reset();
   assert.equal((await start(x, ["a", T.totals])).code, 0, "with the pointers put back, the lane starts again");
