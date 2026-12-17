@@ -10,6 +10,7 @@
  * keeps that branch's pin, which once misread a landed claim (S1).
  */
 
+import { createHash } from "node:crypto";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -21,9 +22,9 @@ import { Git } from "./git.ts";
 import { MANIFEST, WORKTREES } from "./install.ts";
 import { laneIdFor, portFor } from "./lane.ts";
 import { VERSION } from "./package-info.ts";
-import { cacheFolders, lanePolicy } from "./lane-policy.ts";
+import { lanePolicy } from "./lane-policy.ts";
 import { firstLine, run } from "./proc.ts";
-import { byHand, isTerminalKind, openTerminal, shellLine, TERMINALS, type Opened, type Session, type TerminalKind } from "./terminals.ts";
+import { byHand, isTerminalKind, openTerminal, shellLine, shellQuote, TERMINALS, type Opened, type Session, type TerminalKind } from "./terminals.ts";
 import { NAME, newLane } from "./worktree.ts";
 
 const TICKET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
@@ -47,7 +48,7 @@ function atLeast(version: string, min: readonly [number, number, number]): boole
  * registry for the next run outside the sandbox. lanes then changes into the worktree.
  */
 async function npxHome(): Promise<string> {
-  const dir = join(process.env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "bmad-lanes", "npx");
+  const dir = join(cacheHome(), "npx");
   await mkdir(dir, { recursive: true, mode: 0o700 });
   const st = await stat(dir);
   if ((typeof process.getuid === "function" && st.uid !== process.getuid()) || (st.mode & 0o077) !== 0) {
@@ -228,6 +229,33 @@ async function checkedRecords(gitDir: string): Promise<Map<string, string>> {
     out.set(real(dotGit), d);
   }
   return out;
+}
+
+/** The user's own cache folder for bmad-lanes: `$XDG_CACHE_HOME/bmad-lanes`, else `~/.cache/bmad-lanes`. */
+function cacheHome(): string {
+  return join(process.env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "bmad-lanes");
+}
+
+/**
+ * The lane's own cache folder, `<cache home>/lanes/<key of its worktree>`. Its `npm` and `uv`
+ * folders are the only caches the lane may write; its `env.sh`, which points the lane's Bash
+ * commands at them, stays out of the lane's reach.
+ */
+function laneCacheOf(worktree: string): string {
+  return join(cacheHome(), "lanes", createHash("sha256").update(real(worktree)).digest("hex").slice(0, 16));
+}
+
+async function writeLaneCache(dir: string, worktree: string): Promise<string> {
+  for (const d of [dir, join(dir, "npm"), join(dir, "uv")]) await mkdir(d, { recursive: true, mode: 0o700 });
+  const file = join(dir, "env.sh");
+  const lines = [
+    `# Written by bmad-lanes start for the lane at ${worktree}: its own npm and uv caches, which`,
+    "# Claude Code gives its Bash commands alone (CLAUDE_ENV_FILE). No program outside the sandbox uses them.",
+    `export npm_config_cache=${shellQuote(join(dir, "npm"))}`,
+    `export UV_CACHE_DIR=${shellQuote(join(dir, "uv"))}`,
+  ];
+  await writeFile(file, `${lines.join("\n")}\n`, { mode: 0o600 });
+  return file;
 }
 
 /** The git folder of the checkout `cwd` is in, found by reading files: the nearest `.git` folder above it. */
@@ -448,10 +476,13 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   const recorded = await checkedRecords(gitDir);
   const own = recorded.get(real(join(r.worktree.path, ".git"))) ?? join(gitDir, "worktrees", o.lane);
   const laneGitDirs = [...(await recordFolders(gitDir)), own];
-  const policy = lanePolicy({ ...(await cacheFolders(root)), gitDir, worktree: r.worktree.path, laneGitDirs });
+  const laneCache = laneCacheOf(r.worktree.path);
+  const envFile = o.dryRun ? join(laneCache, "env.sh") : await writeLaneCache(laneCache, r.worktree.path);
+  const policy = lanePolicy({ laneCache, gitDir, worktree: r.worktree.path, laneGitDirs });
   const vars = [
     ...(process.env["CLAUDE_CONFIG_DIR"] ? [`CLAUDE_CONFIG_DIR=${process.env["CLAUDE_CONFIG_DIR"]}`] : []),
     ...(process.env["GH_CONFIG_DIR"] ? [`GH_CONFIG_DIR=${process.env["GH_CONFIG_DIR"]}`] : []),
+    `CLAUDE_ENV_FILE=${envFile}`,
     `LANES_PORT=${port}`,
   ];
   const prompt = o.loop ? "/bmad-agent-dev UNATTENDED" : o.human ? `/bmad-build ticket ${o.ticket}` : `/bmad-build-auto ticket ${o.ticket}`;

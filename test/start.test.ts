@@ -6,9 +6,9 @@
  */
 
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, realpathSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { chmod, cp, mkdir, readdir, rename, symlink, writeFile } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { laneIdFor, portFor } from "../src/lane.ts";
 import { VERSION } from "../src/package-info.ts";
@@ -84,7 +84,7 @@ function said(r: Started): string {
   return `exit ${r.code}\n${r.stdout}${r.stderr}`;
 }
 
-function expectedPolicy(x: Setup, lane: string): unknown {
+function expectedPolicy(x: Setup, lane: string, laneCache: string): unknown {
   // Every worktree's git folder the main checkout records, the lane's own included, by exact path
   // (Linux reads no wildcard in denyWrite), and by wildcard for lanes made later (macOS).
   const records = join(x.gitDir, "worktrees");
@@ -111,7 +111,7 @@ function expectedPolicy(x: Setup, lane: string): unknown {
         allowLocalBinding: true,
       },
       filesystem: {
-        allowWrite: [x.npmCache, x.uvCache],
+        allowWrite: [join(laneCache, "npm"), join(laneCache, "uv")],
         denyWrite: [...files, ...folders].sort(),
       },
     },
@@ -145,11 +145,25 @@ function herdrSession(c: StubCall): string[] {
 function checkSession(x: Setup, argv: string[], want: { lane: string; vars: string[]; name: string; mode: "auto" | "human"; prompt: string; bg?: boolean }): number {
   const port = /^LANES_PORT=(\d+)$/.exec(argv.find((a) => a.startsWith("LANES_PORT=")) ?? "")?.[1];
   assert.ok(port, `no LANES_PORT in ${JSON.stringify(argv)}`);
+  // The lane's own npm and uv caches, which no program outside the sandbox uses: npx keeps runnable
+  // installs in npm's cache and uv its environments in uv's, and the plugin's hooks, start and the
+  // person run those outside the sandbox (security review of the push of c3347e1). Only the lane's
+  // Bash commands get them, through CLAUDE_ENV_FILE: settings `env` would reach MCP servers and hooks.
+  const envFile = /^CLAUDE_ENV_FILE=(.+)$/.exec(argv.find((a) => a.startsWith("CLAUDE_ENV_FILE=")) ?? "")?.[1] ?? "";
+  assert.ok(envFile, `no CLAUDE_ENV_FILE in ${JSON.stringify(argv)}`);
+  const laneCache = dirname(envFile);
+  assert.equal(dirname(laneCache), join(x.w.root, "xdg-cache", "bmad-lanes", "lanes"), envFile);
+  assert.equal(basename(envFile), "env.sh");
+  const exports = readFileSync(envFile, "utf8");
+  assert.match(exports, new RegExp(`^export npm_config_cache=${join(laneCache, "npm").replaceAll(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`, "m"));
+  assert.match(exports, new RegExp(`^export UV_CACHE_DIR=${join(laneCache, "uv").replaceAll(/[.*+?^${}()|[\]\\/]/g, "\\$&")}$`, "m"));
+  for (const own of [x.npmCache, x.uvCache]) assert.ok(!exports.includes(own) && !argv.join(" ").includes(own), `the person's cache ${own} reaches the lane`);
   const settings = argv[argv.indexOf("--settings") + 1] ?? "";
-  assert.deepEqual(JSON.parse(settings), expectedPolicy(x, worktree(x, want.lane)), "the lane policy, with the caches npm and uv report, the main checkout's git folder and the lane's own");
+  assert.deepEqual(JSON.parse(settings), expectedPolicy(x, worktree(x, want.lane), laneCache), "the lane policy, with the lane's own caches, the main checkout's git folder and the lane's own");
   const expected = [
     "env",
     ...want.vars,
+    `CLAUDE_ENV_FILE=${envFile}`,
     `LANES_PORT=${port}`,
     "claude",
     ...(want.bg ? ["--bg"] : []),
