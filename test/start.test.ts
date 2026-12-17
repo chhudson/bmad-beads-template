@@ -96,6 +96,9 @@ function expectedPolicy(x: Setup, lane: string, laneCache: string): unknown {
     ...["commondir", "gitdir", "config.worktree"].map((p) => join(records, "*", p)),
     join(lane, ".git"),
     join(lane, ".mcp.json"),
+    // Claude Code runs it before each Bash command, and Claude's file tools work outside the sandbox
+    // (security review of a84a525).
+    join(laneCache, "env.sh"),
   ];
   const folders = [
     ...["hooks", "info", "modules", "lanes", "remotes", "branches", "rebase-merge", "rebase-apply", "sequencer"].map((p) => join(x.gitDir, p)),

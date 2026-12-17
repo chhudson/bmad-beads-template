@@ -41,6 +41,8 @@ const POINTERS = ["commondir", "gitdir", "config.worktree"];
 export interface PolicyPaths {
   /** The lane's own cache folder, whose `npm` and `uv` folders its Bash commands use. */
   laneCache: string;
+  /** The file `CLAUDE_ENV_FILE` names, which Claude Code runs before each of the lane's Bash commands. */
+  envFile: string;
   /** The main checkout's git folder, which every worktree of the clone shares. */
   gitDir: string;
   /** The lane's worktree. */
@@ -77,6 +79,8 @@ export function lanePolicy(p: PolicyPaths): LanePolicy {
     // runs outside the sandbox.
     `${lane}/.git`,
     `${lane}/.mcp.json`,
+    // Not writable by commands, as it is outside allowWrite; named for Claude's file tools.
+    p.envFile,
   ];
   // `.claude` holds settings, skills and agents, whose hooks Claude Code runs outside the sandbox.
   const folders = [...GIT_FOLDERS.map((f) => `${git}/${f}`), `${lane}/.claude`];

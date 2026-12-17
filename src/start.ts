@@ -478,7 +478,7 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   const laneGitDirs = [...(await recordFolders(gitDir)), own];
   const laneCache = laneCacheOf(r.worktree.path);
   const envFile = o.dryRun ? join(laneCache, "env.sh") : await writeLaneCache(laneCache, r.worktree.path);
-  const policy = lanePolicy({ laneCache, gitDir, worktree: r.worktree.path, laneGitDirs });
+  const policy = lanePolicy({ laneCache, envFile, gitDir, worktree: r.worktree.path, laneGitDirs });
   const vars = [
     ...(process.env["CLAUDE_CONFIG_DIR"] ? [`CLAUDE_CONFIG_DIR=${process.env["CLAUDE_CONFIG_DIR"]}`] : []),
     ...(process.env["GH_CONFIG_DIR"] ? [`GH_CONFIG_DIR=${process.env["GH_CONFIG_DIR"]}`] : []),
