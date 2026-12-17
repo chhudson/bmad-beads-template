@@ -300,13 +300,12 @@ loosen them:
     },
     "filesystem": {
       "allowWrite": ["<npm's cache folder>", "<uv's cache folder>"],
-      "denyWrite": ["<.git>/config", "<.git>/config.worktree", "<.git>/hooks", "<.git>/info", "<.git>/HEAD",
-                    "<.git>/index", "<.git>/modules", "<.git>/lanes", "<lane>/.claude", "<lane>/.mcp.json"]
+      "denyWrite": ["<the files and folders below>"]
     }
   },
   "permissions": {
     "disableBypassPermissionsMode": "disable",
-    "deny": ["Edit(/<lane>/.claude/**)", "Edit(/<lane>/.mcp.json)"]
+    "deny": ["Edit(/<each file below>)", "Edit(/<each folder below>/**)"]
   },
   "env": { "NODE_USE_ENV_PROXY": "1" }
 }
@@ -324,14 +323,26 @@ Code ignores a repository's `allowedDomains` (S1). They go in the person's user 
 lanes, whose entries reach a lane (measured 2026-12-17) and every other session of that person's.
 lanes-todo needs none.
 
-`<.git>` is the main checkout's git folder, which a linked worktree's commands can otherwise write
-(S1), and `<lane>` the lane's worktree. Programs outside the sandbox read some of what a lane could
-write: git in the clone, the `lanes` that the plugin's hooks, `start` and the person run, and the
-next Claude Code session in the worktree. So the `denyWrite` entries keep a lane from changing the
-main checkout's `HEAD` and `index`, from planting files in `info/` and `modules/`, and from writing
-bmad-lanes' snapshot cache, `<.git>/lanes`, whose `tickets.py` `lanes` runs; the `Edit` deny rules
-keep Claude's own file tools out of the lane's `.claude/` and `.mcp.json`, whose hooks and servers
-Claude Code runs outside the sandbox (security review of the first build commit, 2026-12-17).
+The files and folders, with `<.git>` the main checkout's git folder, which a linked worktree's
+commands can otherwise write (S1), and `<lane>` the lane's worktree:
+
+- files: `<.git>/config`, `config.worktree`, `HEAD` and `index`; `commondir`, `gitdir` and
+  `config.worktree` in the lane's own `<.git>/worktrees/<name>`, and in every other worktree's
+  through `<.git>/worktrees/*/`; `<lane>/.git` and `<lane>/.mcp.json`;
+- folders: `<.git>/hooks`, `info`, `modules` and `lanes`, and `<lane>/.claude`.
+
+Programs outside the sandbox read some of what a lane could write: git in the clone, the `lanes`
+that the plugin's hooks, `start` and the person run, and the next Claude Code session in the
+worktree. So a lane may not change the main checkout's configuration, hooks, `HEAD` or `index`;
+point git at another git folder, and so at another config, through a `.git` file, `commondir` or
+`gitdir`; write bmad-lanes' snapshot cache, `<.git>/lanes`, whose `tickets.py` `lanes` runs; or
+change its Claude Code configuration, `.claude/` and `.mcp.json`, whose hooks and servers Claude
+Code runs outside the sandbox (security reviews of the build's first two commits, 2026-12-17).
+`denyWrite` binds commands; the `Edit` deny rules bind Claude's own file tools, which run outside
+the sandbox. Claude Code applies `Edit` rules to sandboxed commands as well, so they name nothing
+git writes from the lane: a deny on the whole git folder stopped commits and fetches (measured).
+A wildcard works in `denyWrite` on macOS only, where it covers lanes made after this one started;
+on Linux Claude Code's own protection of those files is what holds.
 Claude Code already refuses sandboxed commands' writes to `config`, `config.worktree`, `hooks`,
 the worktree's `.git` file, its `commondir` and `gitdir`, `.claude/` and `.mcp.json`; the policy
 names the ones in its reach as well, so that a change to that default does not open them. With the
@@ -545,7 +556,7 @@ it informs is built, and a result that contradicts a decision above goes back to
     `HEAD` and `index`, all five refused writes, and a commit, a fetch, a dry-run push,
     `heartbeat`, `update-ref` and `worktree prune` in the lane still passed. The object store,
     refs, `packed-refs` and other lanes' worktree folders stay writable.
-- After the security review of the first build commit, 2026-12-17, in lane `a` with Claude Code
+- After the security reviews of the build's first two commits, 2026-12-17, in lane `a` with Claude Code
   2.1.351: Claude Code refused a sandboxed command's writes to the worktree's `.git` file, its
   `worktrees/a/commondir`, `gitdir` and `config.worktree`, a new folder under `worktrees/`, the
   lane's `.claude/settings*.json`, `.claude/skills`, `.claude/agents`, `.claude/commands` and
@@ -555,7 +566,12 @@ it informs is built, and a result that contradicts a decision above goes back to
   with no denial. Under the policy above, the Write tool was refused for `.claude/skills` and
   `.mcp.json` ("File is in a directory that is denied by your permission settings"), a sandboxed
   `mkdir` in the snapshot cache failed, and this build's `lanes ready`, with no snapshot of main
-  cached, answered from a snapshot of its own and left the cache as it was.
+  cached, answered from a snapshot of its own and left the cache as it was. A first version of the
+  rules denied `Edit` on the whole of `<.git>`, to keep the Write tool out of it: the Write tool was
+  refused there, but `git commit` and `git fetch` in the lane failed too (`index.lock` and
+  `FETCH_HEAD` in `worktrees/a/`, "Operation not permitted"), since Claude Code applies `Edit` rules
+  to sandboxed commands. With the rules above, the commit, a fetch and a dry-run push passed, a
+  write to `worktrees/a/commondir` was refused, and the Write tool was refused in `<.git>/info`.
 - S2, other processes on macOS, measured 2026-12-16 in the same probes (macOS 27.2.1, Claude Code
   2.1.348): `ps` could not run (`operation not permitted`) and `pgrep` failed (`sysmond service not
   found`). A Python probe tried `sysctl(KERN_PROCARGS2)` on every live process and counted

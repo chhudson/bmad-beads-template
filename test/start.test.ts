@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { existsSync, realpathSync } from "node:fs";
 import { chmod, mkdir, readdir, rename, symlink } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { laneIdFor, portFor } from "../src/lane.ts";
 import { VERSION } from "../src/package-info.ts";
@@ -85,6 +85,14 @@ function said(r: Started): string {
 }
 
 function expectedPolicy(x: Setup, lane: string): unknown {
+  const files = [
+    ...["config", "config.worktree", "HEAD", "index"].map((p) => join(x.gitDir, p)),
+    ...["commondir", "gitdir", "config.worktree"].map((p) => join(x.gitDir, "worktrees", basename(lane), p)),
+    ...["commondir", "gitdir", "config.worktree"].map((p) => join(x.gitDir, "worktrees", "*", p)),
+    join(lane, ".git"),
+    join(lane, ".mcp.json"),
+  ];
+  const folders = [...["hooks", "info", "modules", "lanes"].map((p) => join(x.gitDir, p)), join(lane, ".claude")];
   return {
     sandbox: {
       enabled: true,
@@ -97,16 +105,15 @@ function expectedPolicy(x: Setup, lane: string): unknown {
       },
       filesystem: {
         allowWrite: [x.npmCache, x.uvCache],
-        denyWrite: [
-          ...["config", "config.worktree", "hooks", "info", "HEAD", "index", "modules", "lanes"].map((p) => join(x.gitDir, p)),
-          join(lane, ".claude"),
-          join(lane, ".mcp.json"),
-        ],
+        denyWrite: [...files, ...folders].sort(),
       },
     },
     permissions: {
       disableBypassPermissionsMode: "disable",
-      deny: [`Edit(/${join(lane, ".claude")}/**)`, `Edit(/${join(lane, ".mcp.json")})`],
+      // The same paths for Claude's file tools, which run outside the sandbox. Claude Code applies
+      // Edit rules to sandboxed commands as well, so they name no more than denyWrite: the rest of
+      // the git folder is what git writes from the lane (measured: Edit on all of it stops commits).
+      deny: [...files.map((f) => `Edit(/${f})`), ...folders.map((d) => `Edit(/${d}/**)`)].sort(),
     },
     env: { NODE_USE_ENV_PROXY: "1" },
   };

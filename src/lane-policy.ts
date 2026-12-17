@@ -7,7 +7,7 @@
  * (GitHub for claims and `land`, npm for the pinned bmad-lanes, PyPI for tickets.py's PyYAML) and
  * the person's own user-settings hosts; a project's `allowedDomains` are ignored under this policy.
  * They write only to the worktree, the temporary folder, npm's and uv's caches, and the main
- * checkout's git folder less what `DENIED_IN_GIT_DIR` names (S1).
+ * checkout's git folder less the files and folders `lanePolicy` names (S1).
  *
  * Programs outside the sandbox read some of what a lane could write: git in the clone, the lanes
  * that the plugin's hooks, `start` and the person run, and the next Claude Code session in the
@@ -23,11 +23,12 @@ import { firstLine, run } from "./proc.ts";
 
 export const LANE_HOSTS = ["github.com", "api.github.com", "raw.githubusercontent.com", "registry.npmjs.org", "pypi.org", "files.pythonhosted.org"];
 
-/** The main checkout's git files a lane never needs to write. */
-const DENIED_IN_GIT_DIR = ["config", "config.worktree", "hooks", "info", "HEAD", "index", "modules", "lanes"];
+/** In the main checkout's git folder: files a lane never writes, and folders it never writes in. */
+const GIT_FILES = ["config", "config.worktree", "HEAD", "index"];
+const GIT_FOLDERS = ["hooks", "info", "modules", "lanes"];
 
-/** The lane's own files that configure Claude Code, which runs their hooks and servers outside the sandbox. */
-const DENIED_IN_WORKTREE = [".claude", ".mcp.json"];
+/** In each worktree's git folder, what points git at the clone's git folder, and so at a config. */
+const POINTERS = ["commondir", "gitdir", "config.worktree"];
 
 export interface PolicyPaths {
   /** npm's cache, as `npm config get cache` reports it. */
@@ -38,6 +39,8 @@ export interface PolicyPaths {
   gitDir: string;
   /** The lane's worktree. */
   worktree: string;
+  /** The lane's own git folder, `<gitDir>/worktrees/<name>`. */
+  laneGitDir: string;
 }
 
 export interface LanePolicy {
@@ -53,10 +56,24 @@ export interface LanePolicy {
   env: { NODE_USE_ENV_PROXY: "1" };
 }
 
+const bare = (p: string): string => p.replace(/\/+$/, "");
+
 export function lanePolicy(p: PolicyPaths): LanePolicy {
-  const gitDir = p.gitDir.replace(/\/+$/, "");
-  const worktree = p.worktree.replace(/\/+$/, "");
-  const own = DENIED_IN_WORKTREE.map((f) => `${worktree}/${f}`);
+  const git = bare(p.gitDir);
+  const lane = bare(p.worktree);
+  const files = [
+    ...GIT_FILES.map((f) => `${git}/${f}`),
+    ...POINTERS.map((f) => `${bare(p.laneGitDir)}/${f}`),
+    // Other lanes' too. A wildcard works in denyWrite on macOS only; Claude Code's own protection
+    // of these files is what holds on Linux.
+    ...POINTERS.map((f) => `${git}/worktrees/*/${f}`),
+    // The lane's `.git` file points git at its git folder; `.mcp.json` names servers Claude Code
+    // runs outside the sandbox.
+    `${lane}/.git`,
+    `${lane}/.mcp.json`,
+  ];
+  // `.claude` holds settings, skills and agents, whose hooks Claude Code runs outside the sandbox.
+  const folders = [...GIT_FOLDERS.map((f) => `${git}/${f}`), `${lane}/.claude`];
   return {
     sandbox: {
       enabled: true,
@@ -66,10 +83,16 @@ export function lanePolicy(p: PolicyPaths): LanePolicy {
       // access; a lane needs no gh (ADR 0007, S1).
       excludedCommands: [],
       network: { allowedDomains: [...LANE_HOSTS], allowLocalBinding: true },
-      filesystem: { allowWrite: [p.npmCache, p.uvCache], denyWrite: [...DENIED_IN_GIT_DIR.map((f) => `${gitDir}/${f}`), ...own] },
+      filesystem: { allowWrite: [p.npmCache, p.uvCache], denyWrite: [...files, ...folders].sort() },
     },
-    // A `//` rule names an absolute path; `Edit` rules cover every tool that edits files.
-    permissions: { disableBypassPermissionsMode: "disable", deny: [`Edit(/${own[0]}/**)`, `Edit(/${own[1]})`] },
+    // The same paths for Claude's file tools, which run outside the sandbox. A `//` rule names an
+    // absolute path, and an Edit rule covers every tool that edits files. Claude Code applies Edit
+    // rules to sandboxed commands too, so these name nothing git writes from the lane: a deny on
+    // the whole git folder stopped commits (measured 2026-12-17).
+    permissions: {
+      disableBypassPermissionsMode: "disable",
+      deny: [...files.map((f) => `Edit(/${f})`), ...folders.map((d) => `Edit(/${d}/**)`)].sort(),
+    },
     // Node's fetch, which `land` uses, goes through the sandbox's proxy only with this set.
     env: { NODE_USE_ENV_PROXY: "1" },
   };

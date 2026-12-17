@@ -335,7 +335,10 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
 
   const name = o.loop ? `${o.lane} · loop` : `${o.lane} · ticket ${o.ticket}`;
   const gitDir = await git.out(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
-  const policy = lanePolicy({ ...(await cacheFolders(root)), gitDir, worktree: r.worktree.path });
+  const laneGitDir = existsSync(r.worktree.path)
+    ? await new Git(r.worktree.path).out(["rev-parse", "--absolute-git-dir"])
+    : join(gitDir, "worktrees", o.lane);
+  const policy = lanePolicy({ ...(await cacheFolders(root)), gitDir, worktree: r.worktree.path, laneGitDir });
   const vars = [
     ...(process.env["CLAUDE_CONFIG_DIR"] ? [`CLAUDE_CONFIG_DIR=${process.env["CLAUDE_CONFIG_DIR"]}`] : []),
     ...(process.env["GH_CONFIG_DIR"] ? [`GH_CONFIG_DIR=${process.env["GH_CONFIG_DIR"]}`] : []),
