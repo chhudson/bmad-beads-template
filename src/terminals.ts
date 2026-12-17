@@ -123,7 +123,19 @@ export async function openTerminal(kind: TerminalKind, s: Session): Promise<Open
       const script = kind === "iterm" ? itermScript(byHand(s)) : terminalScript(byHand(s));
       const r = await launch("osascript", ["-e", script], at);
       const where = kind === "iterm" ? "a new iTerm2 tab" : "a new Terminal window";
-      return typeof r !== "string" && r.code === 0 ? { kind, opened: true, detail: where } : failure(kind, r);
+      if (typeof r !== "string" && r.code === 0) return { kind, opened: true, detail: where };
+      // The first time, macOS asks whether the app the shell runs in (Herdr Core, say) may control
+      // the terminal, and osascript waits for the answer. While that app's switch for it is off in
+      // System Settings, osascript fails at once with -1743 (S3, measured 2026-12-17).
+      if (typeof r !== "string" && /\(-1743\)/.test(r.stderr)) {
+        const app = kind === "iterm" ? "iTerm" : "Terminal";
+        return {
+          kind,
+          opened: false,
+          detail: `macOS has not allowed the app this shell runs in to control ${app}. In System Settings › Privacy & Security › Automation, switch ${app} on under that app; osascript said: ${firstLine(r.stderr)}`,
+        };
+      }
+      return failure(kind, r);
     }
     case "bg": {
       const [cmd, ...args] = s.argv as [string, ...string[]];

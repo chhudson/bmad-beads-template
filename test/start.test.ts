@@ -506,6 +506,24 @@ test("start: iterm and terminal through osascript, and bg through claude --bg in
   noLeaks(x.s.calls());
 });
 
+test("start: when macOS has not let this shell's app control iTerm or Terminal, start says where to allow it", TIMEOUT, async (t) => {
+  const x = await setup(t);
+  for (const [kind, app] of [["iterm", "iTerm"], ["terminal", "Terminal"]] as const) {
+    // What osascript printed, measured 2026-12-17 (S3), with Herdr Core's Automation switch for iTerm off.
+    x.s.behaviour.exit.osascript = 1;
+    x.s.behaviour.stderr.osascript = `31:47: execution error: Not authorized to send Apple events to ${app}. (-1743)\n`;
+    await x.s.save();
+    const r = await start(x, ["a", T.totals, "--terminal", kind, "--json"]);
+    assert.equal(r.code, 1, said(r));
+    const message = String(r.json?.["message"]);
+    assert.match(message, new RegExp(`macOS has not allowed the app this shell runs in to control ${app}`), message);
+    assert.match(message, new RegExp(`System Settings › Privacy & Security › Automation, switch ${app} on under that app`), message);
+    assert.match(message, /Not authorized to send Apple events to .*\(-1743\)/, "osascript's own words are kept");
+  }
+  const lane = new Checkout(x.w, "a", worktree(x, "a"));
+  assert.equal(expectOk(await lane.lanes("heartbeat"), "heartbeat").claim.state, "held", "the claim stays held");
+});
+
 test("start: a terminal that cannot open leaves the claim held and prints the command", TIMEOUT, async (t) => {
   const x = await setup(t);
   x.s.behaviour.exit["herdr-app"] = 1;

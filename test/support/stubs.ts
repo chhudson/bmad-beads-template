@@ -10,7 +10,7 @@
  *   npx        records the package it was asked for, then runs the lanes under test, given as
  *              `-- lanes <args>` or `-- sh -c <script> sh <folder> <args>` with `lanes` on PATH
  *   herdr-app, tmux, osascript
- *              recorded; exit as the behaviour file says (tmux: per subcommand)
+ *              recorded; print to stderr and exit as the behaviour file says (tmux: per subcommand)
  */
 
 import { readFileSync } from "node:fs";
@@ -41,6 +41,8 @@ export interface Behaviour {
   gh: Record<string, string | null>;
   /** Exit codes, by tool; tmux by subcommand, such as `has-session`. Default 0. */
   exit: Partial<Record<Exclude<Stubbed, "tmux">, number>> & { tmux?: Record<string, number> };
+  /** What a tool prints to stderr before it exits, by tool, such as the error macOS gives osascript. */
+  stderr: Partial<Record<Stubbed, string>>;
   /** The lanes command the npx stub runs, as `lanesCommand()` gives it. */
   lanes: string[];
 }
@@ -91,6 +93,7 @@ if (tool === "npx") {
   const r = spawnSync(cmd, [...pre, ...rest.slice(1)], { stdio: "inherit", env: process.env });
   process.exit(r.status ?? 1);
 }
+if (b.stderr[tool]) process.stderr.write(b.stderr[tool]);
 process.exit(exitOf());
 `;
 
@@ -106,7 +109,7 @@ export class Stubs {
     this.bin = join(dir, "bin");
     this.behaviourFile = join(dir, "behaviour.json");
     this.logFile = join(dir, "calls.jsonl");
-    this.behaviour = { claude: { "": { loggedIn: true, email: "lane-tester@example.invalid" } }, gh: { "": "lane-tester" }, exit: {}, lanes: lanesCommand() };
+    this.behaviour = { claude: { "": { loggedIn: true, email: "lane-tester@example.invalid" } }, gh: { "": "lane-tester" }, exit: {}, stderr: {}, lanes: lanesCommand() };
   }
 
   static async create(dir: string): Promise<Stubs> {
