@@ -59,6 +59,13 @@ test("rules: the build skills and the dev agent resolve with the lanes instructi
   const auto = surface(await resolve(o, "bmad-build-auto"), "workflow");
   assert.match(String(auto["on_complete"]), /\.lanes\/lanes land/);
   assert.match(JSON.stringify(auto["activation_steps_append"]), /\.lanes\/lanes claim <ref>/);
+  // A heartbeat that fails could not check the lane's claim: since 1.1.0 that includes a tickets.py
+  // that cannot run, which 1.0.3 read as "holds a landing claim" (lanes-todo, 2026-12-17).
+  assert.match(
+    JSON.stringify(auto["activation_steps_append"]),
+    /If heartbeat exits with a code other than 0 or 3, lanes could not check this lane's claim: HALT with status `blocked` and blocking condition `lanes: <its message>`/,
+    "the activation check says what to do when heartbeat fails",
+  );
   const autoFacts = JSON.stringify(auto["persistent_facts"]);
   assert.match(autoFacts, /\.lanes\/lanes ready/, "the shared facts reach it");
   assert.match(autoFacts, /\.lanes\/lanes heartbeat/, "and its own renewal fact, from a second rule");
