@@ -11,8 +11,9 @@
  * the snapshot needs no personal config, which is what made spike 2 prefer a linked worktree.
  */
 
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rename, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Failed } from "./errors.ts";
 import type { Lane } from "./lane.ts";
@@ -183,9 +184,36 @@ async function exists(lane: Lane, sha: string, path: string): Promise<boolean> {
   return (await lane.git.run(["cat-file", "-e", `${sha}:${path}`])).code === 0;
 }
 
+/** Snapshots made outside the cache, removed when this process ends. */
+const ownSnapshots = new Set<string>();
+process.once("exit", () => {
+  for (const d of ownSnapshots) rmSync(d, { recursive: true, force: true });
+});
+
+function denied(e: unknown): boolean {
+  const code = (e as NodeJS.ErrnoException | undefined)?.code;
+  return code === "EACCES" || code === "EPERM" || code === "EROFS";
+}
+
+/** Extracts each `[commit, path]` of `parts` into `tree`, using `tmp` for the archives. */
+async function extract(lane: Lane, parts: Array<[string, string]>, tree: string, tmp: string): Promise<void> {
+  await mkdir(tree);
+  for (const [i, [from, path]] of parts.entries()) {
+    const tar = join(tmp, `part-${i}.tar`);
+    await lane.git.out(["archive", "--format=tar", "-o", tar, from, "--", path]);
+    const x = await run("tar", ["-xf", tar, "-C", tree], { cwd: tmp });
+    if (x.code !== 0) throw new Failed("error", `could not extract ${path} at ${from.slice(0, 12)}: ${firstLine(x.stderr)}`);
+  }
+}
+
 /**
  * A snapshot of the plan at `sha` with the BMAD install of `trusted` (by default `sha` itself),
  * made once and then reused. The output folder's location is read from `trusted` too.
+ *
+ * The cache lives in the clone's git folder, and lanes runs the `tickets.py` it holds. A lane that
+ * `bmad-lanes start` opened may not write it (ADR 0007, the lane policy): lanes outside the sandbox,
+ * such as the plugin's hooks, would run what a lane's agent put there. There lanes reads a snapshot
+ * the cache already has, or makes one of its own in the temporary folder, used by this process only.
  */
 export async function treeAt(lane: Lane, sha: string, trusted: string = sha): Promise<string> {
   const base = join(lane.commonDir, "lanes", "trees");
@@ -197,17 +225,20 @@ export async function treeAt(lane: Lane, sha: string, trusted: string = sha): Pr
   const parts: Array<[string, string]> = [[trusted, "_bmad"]];
   if (await exists(lane, sha, folder)) parts.push([sha, folder]);
 
-  await mkdir(base, { recursive: true });
-  const tmp = await mkdtemp(join(base, ".tmp-"));
+  let tmp: string;
+  try {
+    await mkdir(base, { recursive: true });
+    tmp = await mkdtemp(join(base, ".tmp-"));
+  } catch (e) {
+    if (!denied(e)) throw e;
+    const own = await mkdtemp(join(tmpdir(), "bmad-lanes-tree-"));
+    ownSnapshots.add(own);
+    await extract(lane, parts, join(own, "tree"), own);
+    return join(own, "tree");
+  }
   try {
     const tree = join(tmp, "tree");
-    await mkdir(tree);
-    for (const [i, [from, path]] of parts.entries()) {
-      const tar = join(tmp, `part-${i}.tar`);
-      await lane.git.out(["archive", "--format=tar", "-o", tar, from, "--", path]);
-      const x = await run("tar", ["-xf", tar, "-C", tree], { cwd: tmp });
-      if (x.code !== 0) throw new Failed("error", `could not extract ${path} at ${from.slice(0, 12)}: ${firstLine(x.stderr)}`);
-    }
+    await extract(lane, parts, tree, tmp);
     try {
       await rename(tree, dir);
     } catch (e) {

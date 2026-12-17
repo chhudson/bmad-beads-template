@@ -7,7 +7,7 @@
 
 import assert from "node:assert/strict";
 import { existsSync, realpathSync } from "node:fs";
-import { rename, symlink } from "node:fs/promises";
+import { chmod, mkdir, readdir, rename, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { laneIdFor, portFor } from "../src/lane.ts";
@@ -16,7 +16,7 @@ import { BRANCH, T } from "./support/fixture.ts";
 import { expectOk } from "./support/lanes.ts";
 import { REPO_ROOT } from "./support/paths.ts";
 import { check, run, type RunResult } from "./support/proc.ts";
-import { lanesVerb, Stubs, type StubCall } from "./support/stubs.ts";
+import { lanesFolder, lanesVerb, Stubs, type StubCall } from "./support/stubs.ts";
 import { Checkout, World } from "./support/world.ts";
 
 const TIMEOUT = { timeout: 240_000 };
@@ -60,6 +60,7 @@ function startEnv(x: Setup, extra: Env = {}): NodeJS.ProcessEnv {
   // Nothing of the session these tests may run in: each test sets what it means to.
   for (const [k, v] of Object.entries(x.w.env)) if (!/^CLAUDE/.test(k)) env[k] = v;
   env["npm_config_cache"] = x.npmCache;
+  env["XDG_CACHE_HOME"] = join(x.w.root, "xdg-cache");
   env["UV_CACHE_DIR"] = x.uvCache;
   for (const [k, v] of Object.entries(extra)) {
     if (v === undefined) delete env[k];
@@ -83,7 +84,7 @@ function said(r: Started): string {
   return `exit ${r.code}\n${r.stdout}${r.stderr}`;
 }
 
-function expectedPolicy(x: Setup): unknown {
+function expectedPolicy(x: Setup, lane: string): unknown {
   return {
     sandbox: {
       enabled: true,
@@ -96,10 +97,17 @@ function expectedPolicy(x: Setup): unknown {
       },
       filesystem: {
         allowWrite: [x.npmCache, x.uvCache],
-        denyWrite: ["config", "hooks", "info", "HEAD", "index"].map((p) => join(x.gitDir, p)),
+        denyWrite: [
+          ...["config", "config.worktree", "hooks", "info", "HEAD", "index", "modules", "lanes"].map((p) => join(x.gitDir, p)),
+          join(lane, ".claude"),
+          join(lane, ".mcp.json"),
+        ],
       },
     },
-    permissions: { disableBypassPermissionsMode: "disable" },
+    permissions: {
+      disableBypassPermissionsMode: "disable",
+      deny: [`Edit(/${join(lane, ".claude")}/**)`, `Edit(/${join(lane, ".mcp.json")})`],
+    },
     env: { NODE_USE_ENV_PROXY: "1" },
   };
 }
@@ -120,11 +128,11 @@ function herdrSession(c: StubCall): string[] {
 }
 
 /** Checks the session's argv against what ADR 0007 says, and returns the port it carries. */
-function checkSession(x: Setup, argv: string[], want: { vars: string[]; name: string; mode: "auto" | "human"; prompt: string; bg?: boolean }): number {
+function checkSession(x: Setup, argv: string[], want: { lane: string; vars: string[]; name: string; mode: "auto" | "human"; prompt: string; bg?: boolean }): number {
   const port = /^LANES_PORT=(\d+)$/.exec(argv.find((a) => a.startsWith("LANES_PORT=")) ?? "")?.[1];
   assert.ok(port, `no LANES_PORT in ${JSON.stringify(argv)}`);
   const settings = argv[argv.indexOf("--settings") + 1] ?? "";
-  assert.deepEqual(JSON.parse(settings), expectedPolicy(x), "the lane policy, with the caches npm and uv report and the main checkout's git folder");
+  assert.deepEqual(JSON.parse(settings), expectedPolicy(x, worktree(x, want.lane)), "the lane policy, with the caches npm and uv report, the main checkout's git folder and the lane's own");
   const expected = [
     "env",
     ...want.vars,
@@ -218,7 +226,9 @@ test("start: claims in the shell at origin/main's pin, then opens the build in a
   assert.deepEqual(calls.map(lanesVerb), ["heartbeat", "claim"]);
   for (const c of calls) {
     assert.ok(c.argv.includes(`--package=bmad-lanes@${VERSION}`), `npx ${c.argv.join(" ")}`);
-    assert.ok(same(c.cwd, worktree(x, "a")), `lanes ran in ${c.cwd}`);
+    assert.ok(same(lanesFolder(c), worktree(x, "a")), `lanes ran in ${lanesFolder(c)}`);
+    // A lane can write an .npmrc into its worktree, so npx never starts there (security review of 041b1e5).
+    assert.ok(same(c.cwd, join(x.w.root, "xdg-cache", "bmad-lanes", "npx")), `npx ran in ${c.cwd}`);
   }
   assert.deepEqual(calls[1]?.argv.slice(-2), ["claim", T.totals]);
   assert.equal(await lane.branch(), BRANCH[T.totals], "the claim switched the lane to the ticket's branch");
@@ -242,6 +252,7 @@ test("start: claims in the shell at origin/main's pin, then opens the build in a
   assert.deepEqual(call.argv, ["do", "tab.new", "--name", "a · ticket 2.1", "--folder", call.argv[5] ?? "", "--argv", JSON.stringify(session), "--focus", "false"]);
   assert.ok(same(call.argv[5] ?? "", worktree(x, "a")));
   const port = checkSession(x, session, {
+    lane: "a",
     vars: [`CLAUDE_CONFIG_DIR=${claudeDir}`, `GH_CONFIG_DIR=${ghDir}`],
     name: "a · ticket 2.1",
     mode: "auto",
@@ -360,6 +371,7 @@ test("start --human: a person's claim, bmad-build, and the person's own permissi
   assert.deepEqual(claim?.argv.slice(-3), ["claim", T.contract, "--human"]);
   assert.equal((r.json?.["claim"] as Record<string, unknown>)["human"], true);
   checkSession(x, herdrSession(x.s.calls("herdr-app")[0] as StubCall), {
+    lane: "a",
     vars: [],
     name: "a · ticket 1.1",
     mode: "human",
@@ -377,7 +389,7 @@ test("start: tmux, in the current session or a detached session `lanes`, without
   assert.equal(tmux.length, 1);
   assert.deepEqual(tmux[0]?.argv.slice(0, 5), ["new-window", "-c", tmux[0]?.argv[2], "-n", "a · 2.1"]);
   assert.ok(same(tmux[0]?.argv[2] ?? "", wt));
-  checkSession(x, tmux[0]?.argv.slice(5) ?? [], { vars: [], name: "a · ticket 2.1", mode: "auto", prompt: "/bmad-build-auto ticket 2.1" });
+  checkSession(x, tmux[0]?.argv.slice(5) ?? [], { lane: "a", vars: [], name: "a · ticket 2.1", mode: "auto", prompt: "/bmad-build-auto ticket 2.1" });
   noSessionVars(tmux[0] as StubCall);
 
   // Outside tmux, with no session `lanes`: start makes one, detached, which may start the server.
@@ -390,7 +402,7 @@ test("start: tmux, in the current session or a detached session `lanes`, without
   assert.deepEqual(tmux.map((c) => c.argv[0]), ["has-session", "new-session"]);
   assert.deepEqual(tmux[0]?.argv, ["has-session", "-t", "=lanes"]);
   assert.deepEqual(tmux[1]?.argv.slice(0, 8), ["new-session", "-d", "-s", "lanes", "-c", tmux[1]?.argv[5], "-n", "a · 2.1"]);
-  checkSession(x, tmux[1]?.argv.slice(8) ?? [], { vars: [], name: "a · ticket 2.1", mode: "auto", prompt: "/bmad-build-auto ticket 2.1" });
+  checkSession(x, tmux[1]?.argv.slice(8) ?? [], { lane: "a", vars: [], name: "a · ticket 2.1", mode: "auto", prompt: "/bmad-build-auto ticket 2.1" });
   for (const c of tmux) noSessionVars(c);
   assert.match(fresh.stdout, /tmux attach -t lanes/);
 
@@ -425,7 +437,7 @@ test("start: iterm and terminal through osascript, and bg through claude --bg in
     const [cd, rest] = line.split(" && ", 2);
     assert.deepEqual(await shellWords(x, cd ?? ""), ["cd", (await shellWords(x, cd ?? ""))[1]]);
     assert.ok(same((await shellWords(x, cd ?? ""))[1] ?? "", wt), line);
-    checkSession(x, await shellWords(x, rest ?? ""), { vars: [`CLAUDE_CONFIG_DIR=${claudeDir}`], name: "a · ticket 2.1", mode: "auto", prompt: "/bmad-build-auto ticket 2.1" });
+    checkSession(x, await shellWords(x, rest ?? ""), { lane: "a", vars: [`CLAUDE_CONFIG_DIR=${claudeDir}`], name: "a · ticket 2.1", mode: "auto", prompt: "/bmad-build-auto ticket 2.1" });
   }
 
   await x.s.reset();
@@ -441,7 +453,7 @@ test("start: iterm and terminal through osascript, and bg through claude --bg in
   const terminal = bg.json?.["terminal"] as Record<string, unknown>;
   assert.match(String(terminal["detail"]), /lanes-stub-1/, "start passes on the id claude attach takes");
   const session = bg.json?.["session"] as { argv: string[] };
-  checkSession(x, session.argv, { vars: [`CLAUDE_CONFIG_DIR=${claudeDir}`], name: "a · ticket 2.1", mode: "auto", prompt: "/bmad-build-auto ticket 2.1", bg: true });
+  checkSession(x, session.argv, { lane: "a", vars: [`CLAUDE_CONFIG_DIR=${claudeDir}`], name: "a · ticket 2.1", mode: "auto", prompt: "/bmad-build-auto ticket 2.1", bg: true });
   assert.deepEqual(c.argv, session.argv.slice(session.argv.indexOf("claude") + 1));
   noLeaks(x.s.calls());
 });
@@ -474,6 +486,7 @@ test("start --loop: refused while the lane holds a claim; otherwise claims nothi
   // Lane b is new, so it holds nothing and start asks lanes nothing: the loop claims each ticket itself.
   assert.deepEqual(lanesCalls(x).map(lanesVerb), []);
   const port = checkSession(x, herdrSession(x.s.calls("herdr-app")[0] as StubCall), {
+    lane: "b",
     vars: [],
     name: "b · loop",
     mode: "auto",
@@ -524,6 +537,49 @@ test("start: the terminal comes from --terminal, else LANES_TERMINAL, else none;
   }
   const kitty = await start(x, ["a", T.totals, "--terminal", "kitty", "--json"]);
   assert.match(String(kitty.json?.["message"]), /herdr, tmux, iterm, terminal, bg, none/);
+});
+
+test("start: refuses a project whose origin/main pins a bmad-lanes older than 1.1.0", TIMEOUT, async (t) => {
+  // A lane's rules (LANES_PORT, subagent workers) and its lanes' own snapshots under the policy come
+  // with 1.1.0; the lane runs the version origin/main pins.
+  const x = await setup(t);
+  const manifest = JSON.parse(await x.w.owner.read(".lanes/installed.json")) as Record<string, unknown>;
+  await x.w.owner.write(".lanes/installed.json", JSON.stringify({ ...manifest, version: "1.0.3" }, null, 2));
+  await x.w.owner.commitAll("Pin bmad-lanes 1.0.3");
+  await x.w.owner.git("push", "-q", "--no-verify", "origin", "main");
+  const r = await start(x, ["a", T.totals, "--terminal", "herdr", "--json"]);
+  assert.equal(r.code, 1, said(r));
+  const message = String(r.json?.["message"]);
+  assert.match(message, /pins bmad-lanes 1\.0\.3/);
+  assert.match(message, /1\.1\.0 or later/);
+  assert.match(message, /bmad-lanes@\S+ update/);
+  assert.deepEqual(lanesCalls(x), []);
+  assert.deepEqual(opened(x), []);
+  assert.equal(existsSync(worktree(x, "a")), false, "nothing made");
+});
+
+test("lanes in a lane: with the clone's snapshot cache closed to it, as the lane policy closes it, lanes snapshots the plan for itself", TIMEOUT, async (t) => {
+  // The cache is read by lanes outside the sandbox (the plugin's hooks, start, the person), so a
+  // lane must not write it (security review of 041b1e5). lanes in the lane then works without it.
+  const x = await setup(t);
+  const made = await run(process.execPath, [START, "lane", "a", "--json"], { cwd: x.w.owner.dir, env: x.w.env });
+  assert.equal(made.code, 0, made.stdout + made.stderr);
+  const lane = new Checkout(x.w, "a", worktree(x, "a"));
+  const cache = join(x.gitDir, "lanes");
+  await (await import("node:fs/promises")).rm(cache, { recursive: true, force: true });
+  await mkdir(cache, { mode: 0o500 });
+  try {
+    const ready = expectOk(await lane.lanes("ready"), "ready");
+    assert.ok(ready.ready.some((r) => r.ticket === T.totals), JSON.stringify(ready.ready));
+    expectOk(await lane.lanes("claim", T.totals), "claim");
+    expectOk(await lane.lanes("status"), "status");
+    assert.deepEqual(await readdir(cache), [], "nothing was written to the cache");
+  } finally {
+    await chmod(cache, 0o700);
+  }
+  // Outside the sandbox, the cache fills as before.
+  expectOk(await lane.lanes("ready"), "ready");
+  assert.deepEqual(await readdir(cache), ["trees"]);
 });
 
 test("start: the installer's help lists start", async () => {

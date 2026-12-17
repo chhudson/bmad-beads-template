@@ -154,6 +154,13 @@ bmad-lanes start <lane> <ticket> [--auto | --human] [--terminal <kind>] [--initi
 bmad-lanes start <lane> --loop [--terminal <kind>] [--initiative <folder>] [--dry-run] [--json]
 ```
 
+`start` needs origin/main to pin bmad-lanes 1.1.0 or later, the first release whose rules and
+`lanes` a lane relies on (`LANES_PORT`, subagent workers, and the snapshots described under "The
+lane policy"); with an older pin it refuses and says to run `update` first. It runs npx from a
+folder of the user's own, `~/.cache/bmad-lanes/npx` as the plugin's hooks do, and changes into the
+worktree only for `lanes` itself, so that an `.npmrc` a lane left in its worktree cannot choose
+npm's registry for a run outside the sandbox.
+
 `start` is a command of the installer, like `lane`, and runs in the main checkout. Its `lanes`
 calls run the version origin/main pins (its `.lanes/installed.json`, after a fetch), as
 `npx --yes --package=bmad-lanes@<version> -- lanes`, never the lane's own `.lanes/lanes`: a lane
@@ -293,10 +300,14 @@ loosen them:
     },
     "filesystem": {
       "allowWrite": ["<npm's cache folder>", "<uv's cache folder>"],
-      "denyWrite": ["<.git>/config", "<.git>/hooks", "<.git>/info", "<.git>/HEAD", "<.git>/index"]
+      "denyWrite": ["<.git>/config", "<.git>/config.worktree", "<.git>/hooks", "<.git>/info", "<.git>/HEAD",
+                    "<.git>/index", "<.git>/modules", "<.git>/lanes", "<lane>/.claude", "<lane>/.mcp.json"]
     }
   },
-  "permissions": { "disableBypassPermissionsMode": "disable" },
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "deny": ["Edit(/<lane>/.claude/**)", "Edit(/<lane>/.mcp.json)"]
+  },
   "env": { "NODE_USE_ENV_PROXY": "1" }
 }
 ```
@@ -314,9 +325,18 @@ lanes, whose entries reach a lane (measured 2026-12-17) and every other session 
 lanes-todo needs none.
 
 `<.git>` is the main checkout's git folder, which a linked worktree's commands can otherwise write
-(S1). The `denyWrite` entries keep a lane from changing the main checkout's `HEAD` and `index` and
-from planting files in `info/`. Claude Code already refuses writes to `config` and `hooks`; the
-policy names them as well, so that a change to that default does not open them.
+(S1), and `<lane>` the lane's worktree. Programs outside the sandbox read some of what a lane could
+write: git in the clone, the `lanes` that the plugin's hooks, `start` and the person run, and the
+next Claude Code session in the worktree. So the `denyWrite` entries keep a lane from changing the
+main checkout's `HEAD` and `index`, from planting files in `info/` and `modules/`, and from writing
+bmad-lanes' snapshot cache, `<.git>/lanes`, whose `tickets.py` `lanes` runs; the `Edit` deny rules
+keep Claude's own file tools out of the lane's `.claude/` and `.mcp.json`, whose hooks and servers
+Claude Code runs outside the sandbox (security review of the first build commit, 2026-12-17).
+Claude Code already refuses sandboxed commands' writes to `config`, `config.worktree`, `hooks`,
+the worktree's `.git` file, its `commondir` and `gitdir`, `.claude/` and `.mcp.json`; the policy
+names the ones in its reach as well, so that a change to that default does not open them. With the
+cache closed, `lanes` in a lane reads a snapshot the cache already holds, which only a `lanes`
+outside the sandbox can have written, or makes one of its own in the temporary folder.
 
 S1's probes, three short sessions run under the policy in lane `a` on 2026-12-16, measured each of
 the rest:
@@ -353,6 +373,9 @@ What the lane policy bounds:
   them outside the sandbox, and the session does not start when the sandbox cannot.
 - The session cannot switch to `bypassPermissions`. Asked for at the start, it is ignored, and the
   session runs in the person's default mode (S1).
+- Neither a command nor Claude's file tools can change the lane's Claude Code configuration
+  (`.claude/`, `.mcp.json`), the main checkout's git configuration and hooks, or bmad-lanes'
+  snapshot cache, which programs outside the sandbox act on.
 - Other processes' arguments and starting environment, as measured on macOS (S2): `ps` could not
   run and `pgrep` failed, and of 976 other processes a sandboxed command could read 3 through
   `sysctl(KERN_PROCARGS2)`, 2 of them its own parent processes inside the sandbox; outside the
@@ -448,7 +471,9 @@ run, so no test opens a real session or terminal. Each stub records its argument
 environment. The tests check that:
 
 - `start` runs `lanes` at the version origin/main pins, also when the lane's own `.lanes/lanes`
-  pins another;
+  pins another, with npx started in the user's own folder and `lanes` in the lane;
+- `start` refuses an origin/main that pins a version older than 1.1.0;
+- `lanes` works in a lane whose snapshot cache it cannot write, and writes nothing there;
 - the policy's write paths are the caches npm and uv report, not fixed paths;
 - `start` prints the configuration folders and accounts it will use before it claims, and
   `--dry-run` prints them too;
@@ -460,8 +485,8 @@ environment. The tests check that:
   or `CLAUDE_CODE_*` variable;
 - a lane whose claim on another ticket is `landing` is refused, like one that is `held`;
 - a Claude folder that is not signed in stops `start` before the claim;
-- the policy passed with `--settings` is the one above, its `denyWrite` naming the main
-  checkout's git folder;
+- the policy passed with `--settings` is the one above, its `denyWrite` and `deny` naming the main
+  checkout's git folder and the lane's worktree;
 - a terminal that fails leaves the claim and prints the command;
 - `--loop` refuses while the lane holds a claim;
 - `--dry-run` writes no claim;
@@ -520,6 +545,17 @@ it informs is built, and a result that contradicts a decision above goes back to
     `HEAD` and `index`, all five refused writes, and a commit, a fetch, a dry-run push,
     `heartbeat`, `update-ref` and `worktree prune` in the lane still passed. The object store,
     refs, `packed-refs` and other lanes' worktree folders stay writable.
+- After the security review of the first build commit, 2026-12-17, in lane `a` with Claude Code
+  2.1.351: Claude Code refused a sandboxed command's writes to the worktree's `.git` file, its
+  `worktrees/a/commondir`, `gitdir` and `config.worktree`, a new folder under `worktrees/`, the
+  lane's `.claude/settings*.json`, `.claude/skills`, `.claude/agents`, `.claude/commands` and
+  `.mcp.json`. It allowed a new `.npmrc` in the worktree, new folders at the top of the main
+  checkout's `.git`, and writes into `<.git>/lanes/trees`, an existing snapshot's `tickets.py`
+  included. Claude's Write tool, in `auto` mode, created a skill under the lane's `.claude/skills`
+  with no denial. Under the policy above, the Write tool was refused for `.claude/skills` and
+  `.mcp.json` ("File is in a directory that is denied by your permission settings"), a sandboxed
+  `mkdir` in the snapshot cache failed, and this build's `lanes ready`, with no snapshot of main
+  cached, answered from a snapshot of its own and left the cache as it was.
 - S2, other processes on macOS, measured 2026-12-16 in the same probes (macOS 27.2.1, Claude Code
   2.1.348): `ps` could not run (`operation not permitted`) and `pgrep` failed (`sysmond service not
   found`). A Python probe tried `sysctl(KERN_PROCARGS2)` on every live process and counted

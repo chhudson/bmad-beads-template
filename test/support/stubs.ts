@@ -7,7 +7,8 @@
  *   claude     `auth status --json` answers for the CLAUDE_CONFIG_DIR it sees; `--bg` prints an id;
  *              anything else is a session, recorded and ended
  *   gh         `auth status --json hosts` answers for the GH_CONFIG_DIR it sees
- *   npx        records the package it was asked for, then runs the lanes under test
+ *   npx        records the package it was asked for, then runs the lanes under test, given as
+ *              `-- lanes <args>` or `-- sh -c <script> sh <folder> <args>` with `lanes` on PATH
  *   herdr-app, tmux, osascript
  *              recorded; exit as the behaviour file says (tmux: per subcommand)
  */
@@ -81,7 +82,11 @@ if (tool === "gh" && argv[0] === "auth" && argv[1] === "status") {
 if (tool === "npx") {
   const dash = argv.indexOf("--");
   const rest = argv.slice(dash + 1);
-  if (rest[0] !== "lanes") { process.stderr.write("npx stub: expected -- lanes\n"); process.exit(1); }
+  if (rest[0] === "sh") {
+    const r = spawnSync("sh", rest.slice(1), { stdio: "inherit", env: { ...process.env, PATH: join(here, "..", "lanes-bin") + ":" + process.env.PATH } });
+    process.exit(r.status ?? 1);
+  }
+  if (rest[0] !== "lanes") { process.stderr.write("npx stub: expected -- lanes or -- sh\n"); process.exit(1); }
   const [cmd, ...pre] = b.lanes;
   const r = spawnSync(cmd, [...pre, ...rest.slice(1)], { stdio: "inherit", env: process.env });
   process.exit(r.status ?? 1);
@@ -115,6 +120,11 @@ export class Stubs {
       await writeFile(path, `#!${process.execPath}\nimport(${JSON.stringify(script)});\n`);
       await chmod(path, 0o755);
     }
+    // What the npx stub puts on PATH as `lanes`: the lanes under test.
+    await mkdir(join(dir, "lanes-bin"));
+    const shim = join(dir, "lanes-bin", "lanes");
+    await writeFile(shim, `#!${process.execPath}\nconst { spawnSync } = require("node:child_process");\nconst [cmd, ...pre] = ${JSON.stringify(s.behaviour.lanes)};\nprocess.exit(spawnSync(cmd, [...pre, ...process.argv.slice(2)], { stdio: "inherit" }).status ?? 1);\n`);
+    await chmod(shim, 0o755);
     await writeFile(s.logFile, "");
     await s.save();
     return s;
@@ -149,8 +159,16 @@ export class Stubs {
   }
 }
 
-/** The `lanes` verb an npx call ran: the word after `-- lanes`. */
+/** The `lanes` verb an npx call ran: the word after `-- lanes`, or after the folder `sh -c` changes into. */
 export function lanesVerb(c: StubCall): string | undefined {
   const dash = c.argv.indexOf("--");
-  return dash >= 0 && c.argv[dash + 1] === "lanes" ? c.argv[dash + 2] : undefined;
+  if (dash < 0) return undefined;
+  if (c.argv[dash + 1] === "lanes") return c.argv[dash + 2];
+  return c.argv[dash + 1] === "sh" ? c.argv[dash + 6] : undefined;
+}
+
+/** The folder an npx call ran lanes in: the one `sh -c 'cd "$1" ...'` changes into, else npx's own. */
+export function lanesFolder(c: StubCall): string {
+  const dash = c.argv.indexOf("--");
+  return c.argv[dash + 1] === "sh" && /^cd "\$1"/.test(c.argv[dash + 3] ?? "") ? (c.argv[dash + 5] ?? "") : c.cwd;
 }

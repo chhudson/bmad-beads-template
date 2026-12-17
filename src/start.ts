@@ -11,6 +11,8 @@
  */
 
 import { existsSync } from "node:fs";
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Claim, ClaimOutput, HeartbeatOutput, StatusOutput } from "./contract.ts";
 import { EXIT } from "./contract.ts";
@@ -18,6 +20,7 @@ import { Failed } from "./errors.ts";
 import { Git } from "./git.ts";
 import { MANIFEST, WORKTREES } from "./install.ts";
 import { laneIdFor, portFor } from "./lane.ts";
+import { VERSION } from "./package-info.ts";
 import { cacheFolders, lanePolicy } from "./lane-policy.ts";
 import { firstLine, run } from "./proc.ts";
 import { byHand, isTerminalKind, openTerminal, shellLine, TERMINALS, type Opened, type Session, type TerminalKind } from "./terminals.ts";
@@ -25,6 +28,35 @@ import { mainCheckout, NAME, newLane } from "./worktree.ts";
 
 const TICKET = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+/**
+ * The first bmad-lanes whose lanes and rules a lane relies on: `LANES_PORT` and subagent workers in
+ * the rules, and lanes' own snapshots where the policy closes the cache. The lane runs the version
+ * origin/main pins, so that pin must be this one or later.
+ */
+const START_SINCE = [1, 1, 0] as const;
+
+function atLeast(version: string, min: readonly [number, number, number]): boolean {
+  const [a = 0, b = 0, c = 0] = version.split("-")[0]?.split(".").map(Number) ?? [];
+  return a !== min[0] ? a > min[0] : b !== min[1] ? b > min[1] : c >= min[2];
+}
+
+/**
+ * The folder npx runs from: the user's own (`~/.cache/bmad-lanes/npx`, mode 0700), as the plugin's
+ * hooks use, never the lane's worktree, where a lane's agent could leave an `.npmrc` that picks npm's
+ * registry for the next run outside the sandbox. lanes then changes into the worktree.
+ */
+async function npxHome(): Promise<string> {
+  const dir = join(process.env["XDG_CACHE_HOME"] || join(homedir(), ".cache"), "bmad-lanes", "npx");
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const st = await stat(dir);
+  if ((typeof process.getuid === "function" && st.uid !== process.getuid()) || (st.mode & 0o077) !== 0) {
+    throw new Failed("error", `${dir} must belong to you alone (mode 0700) for start to run npx from it`);
+  }
+  const pkg = join(dir, "package.json");
+  if (!existsSync(pkg)) await writeFile(pkg, '{ "private": true, "description": "bmad-lanes runs npx from here" }\n', { mode: 0o600 });
+  return dir;
+}
 
 export interface StartOptions {
   lane: string;
@@ -85,11 +117,12 @@ interface LanesReply {
   stderr: string;
 }
 
-/** `lanes <args>` at `version`, in the worktree, as `.lanes/lanes` runs it. */
+/** `lanes <args>` at `version`, in the worktree, with npx run from the user's own folder. */
 async function lanesAt(version: string, worktree: string, args: string[]): Promise<LanesReply> {
+  const home = await npxHome();
   let r;
   try {
-    r = await run("npx", ["--yes", `--package=bmad-lanes@${version}`, "--", "lanes", ...args], { cwd: worktree });
+    r = await run("npx", ["--yes", `--package=bmad-lanes@${version}`, "--", "sh", "-c", 'cd "$1" && shift && exec lanes "$@"', "sh", worktree, ...args], { cwd: home });
   } catch {
     throw new Failed("error", "cannot run npx: Node.js's npm must be on PATH");
   }
@@ -232,6 +265,12 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   if (fetched.code !== 0) throw new Failed("unreachable", `cannot fetch main from origin: ${firstLine(fetched.stderr)}`);
   const version = await pinnedOnMain(git);
   r.version = version;
+  if (!atLeast(version, START_SINCE)) {
+    throw new Failed(
+      "error",
+      `origin/main pins bmad-lanes ${version}, and a lane started here needs ${START_SINCE.join(".")} or later there, for its rules and its lanes: run npx bmad-lanes@${VERSION} update on a branch and land it, then start the lane`,
+    );
+  }
   o.say(`  lanes     bmad-lanes ${version}, as origin/main pins it`);
 
   const accounts = await readAccounts(git, r.notes);
@@ -295,7 +334,8 @@ async function steps(cwd: string, o: StartOptions, r: StartResult): Promise<Star
   r.port = port;
 
   const name = o.loop ? `${o.lane} · loop` : `${o.lane} · ticket ${o.ticket}`;
-  const policy = lanePolicy({ ...(await cacheFolders(root)), gitDir: (await git.out(["rev-parse", "--path-format=absolute", "--git-common-dir"])) });
+  const gitDir = await git.out(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  const policy = lanePolicy({ ...(await cacheFolders(root)), gitDir, worktree: r.worktree.path });
   const vars = [
     ...(process.env["CLAUDE_CONFIG_DIR"] ? [`CLAUDE_CONFIG_DIR=${process.env["CLAUDE_CONFIG_DIR"]}`] : []),
     ...(process.env["GH_CONFIG_DIR"] ? [`GH_CONFIG_DIR=${process.env["GH_CONFIG_DIR"]}`] : []),
