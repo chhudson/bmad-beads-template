@@ -129,6 +129,22 @@ owner's to do; agents prepare and report.
     `.d.ts`), as `latest`. Installed the way the gate installs it, `bmad-lanes --version` printed
     1.0.3 and `lanes capabilities` listed contract 1's nine verbs.
 
+    Done for 1.1.0 on 2026-12-17, carrying ADR 0007 and the fixes found after it. No release
+    branch: main had said 1.1.0 since #97 (c663252), so the release commit is the squash merge of
+    #98, 498c1e2, merged at 15:00 UTC. Step 7 changed nothing: the gate's actions were already at
+    their newest tags (`actions/checkout` v7.0.1, `actions/setup-node` v7.2.0, `astral-sh/setup-uv`
+    v10.4.2). On 498c1e2 the suite ran 147 tests, 145 passing, none failing, 2 todo; the typecheck
+    passed, and so did CI's push run on main (run 50082543545). `bmad-lanes--v1.1.0` and
+    `lanes--v1.1.0` are annotated tags on 498c1e2, the second made by `claude plugin tag plugin -m
+    "lanes %s"`. 1.1.0 was published at 15:13:22 UTC, with `gitHead` 498c1e2 and 55 files (new:
+    `dist/start.js`, `dist/terminals.js`, `dist/lane-policy.js` and `dist/objects.js`, each with its
+    `.d.ts`), as `latest`; the registry served it from about a minute later. Installed the way the
+    gate installs it, `bmad-lanes --version` printed 1.1.0, `lanes capabilities` listed contract
+    1's nine verbs, and `bmad-lanes --help` listed `start`. 1.1.0 is also the first GitHub release
+    of 1.x, "bmad-lanes 1.1.0" on `bmad-lanes--v1.1.0`, marked Latest at 15:15 UTC in place of
+    v0.5.2. A release cannot reach a v0 project: v0's updater reads only local git tags shaped
+    `vX.Y.Z` (`scripts/update_from_template.py` on `v0`).
+
 ## After the first release
 
 11. Release v0.5.2 on the `v0` branch (ADR 0004). Its release commit is prepared on the local branch
