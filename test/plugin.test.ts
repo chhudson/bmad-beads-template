@@ -20,7 +20,7 @@ import { World, type Checkout } from "./support/world.ts";
 
 const TIMEOUT = { timeout: 180_000 };
 const PLUGIN = join(REPO_ROOT, "plugin");
-const BMAD_LANES_COMMANDS = ["install", "update", "protect", "lane"];
+const BMAD_LANES_COMMANDS = ["install", "update", "protect", "lane", "start"];
 
 async function claudeValidate(t: TestContext, path: string): Promise<void> {
   let r;
@@ -85,6 +85,30 @@ test("plugin: every command an agent is told to run exists", async () => {
       assert.ok(script && existsSync(join(PLUGIN, script)), `${h.command} runs a file the plugin has`);
     }
   }
+});
+
+/** A skill's frontmatter, as `key: value` lines. */
+async function frontmatter(skill: string): Promise<Record<string, string>> {
+  const text = await readFile(join(PLUGIN, "skills", skill, "SKILL.md"), "utf8");
+  const block = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? "";
+  return Object.fromEntries(block.split("\n").map((l) => /^([a-z-]+):\s*(.*)$/.exec(l)).flatMap((m) => (m ? [[m[1] ?? "", m[2] ?? ""]] : [])));
+}
+
+test("plugin: /lanes:start runs only when a person types it; /lanes:accounts changes nothing on its own", async () => {
+  // ADR 0007: each lane draws on the account's usage and works under the owner's GitHub account.
+  const start = await frontmatter("start");
+  assert.equal(start["disable-model-invocation"], "true", "Claude never starts a lane on its own");
+  assert.ok(!("allowed-tools" in start), "and the person approves the command itself");
+  const startText = await readFile(join(PLUGIN, "skills", "start", "SKILL.md"), "utf8");
+  assert.match(startText, /npx --yes bmad-lanes@<version> start \$ARGUMENTS/);
+  assert.match(startText, /\.lanes\/installed\.json/);
+  assert.match(startText, /linked worktree/i, "it refuses inside a lane's worktree");
+  const accounts = await frontmatter("accounts");
+  assert.ok(!("disable-model-invocation" in accounts), "Claude may offer the accounts guide");
+  assert.ok(!("allowed-tools" in accounts), "every change it proposes is approved by the person");
+  const readme = await readFile(join(PLUGIN, "README.md"), "utf8");
+  assert.match(readme, /`\/lanes:start`/);
+  assert.match(readme, /`\/lanes:accounts`/);
 });
 
 test("plugin: no skill pre-approves a command from the checkout", async () => {

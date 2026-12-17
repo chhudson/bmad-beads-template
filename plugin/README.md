@@ -8,7 +8,9 @@ it, and lands it through a pull request. The plugin adds:
 - a background hook that keeps the claim renewed while Claude works, asking at most once every
   10 minutes, and speaks up only when the claim is lost;
 - skills: `/lanes:ready`, `/lanes:status`, `/lanes:claim`, `/lanes:land`, `/lanes:release`,
-  `/lanes:new-lane` and `/lanes:setup`.
+  `/lanes:new-lane`, `/lanes:setup`, `/lanes:start`, which starts a lane in a new terminal and
+  runs only when you type it, and `/lanes:accounts`, which sets up several Claude and GitHub
+  accounts side by side.
 
 A project needs bmad-lanes installed first (`/lanes:setup`, or `npx bmad-lanes install`): the
 plugin runs the project's own `.lanes/lanes`. A lane without the plugin still works and is still
