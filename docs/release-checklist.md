@@ -156,6 +156,20 @@ owner's to do; agents prepare and report.
     capabilities` listed contract 1's nine verbs. Its GitHub release, "bmad-lanes 1.1.1", has been
     marked Latest since 23:41 UTC.
 
+    Done for 1.1.2 on 2026-12-18, carrying one fix from slide3-os's upgrade rehearsal: the gate
+    reads only `program-`, `initiative-` and `epic-` folders as ticket containers, as BMAD's
+    `tickets.py` does. Before, after a BMAD 6 to 7 migration, the gate failed every pull request on
+    the migration's own record in `_bmad-output/migration-v6-v7/`. Pull request #101 held the fix
+    and the version; its squash merge, 337255e, at 12:06 UTC, is the release commit. Step 7 changed
+    nothing. The suite ran on #101's head, 17a0cbf, which has 337255e's tree: 150 tests, 148
+    passing, none failing, 2 todo. The typecheck passed, and so did CI's push run on main (run
+    50291827386). `bmad-lanes--v1.1.2` and `lanes--v1.1.2` are annotated tags on 337255e. 1.1.2 was
+    published at 12:51:12 UTC, with `gitHead` 337255e and 55 files, as `latest`. Installed the way
+    the gate installs it, `bmad-lanes --version` printed 1.1.2 and `lanes capabilities` listed
+    contract 1's nine verbs. Its GitHub release, "bmad-lanes 1.1.2", has been marked Latest since
+    12:53 UTC. In a scratch copy of slide3-os's migrated plan, `lanes gate` failed a branch with
+    no ticket under 1.1.1 and passed it under 1.1.2.
+
 ## After the first release
 
 11. Release v0.5.2 on the `v0` branch (ADR 0004). Its release commit is prepared on the local branch
