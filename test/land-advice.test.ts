@@ -1,7 +1,7 @@
 /**
- * Not in the conformance suite: what this provider's `land` tells a lane whose branch is behind
- * main (ADR 0005). The contract fixes only the refusal, `behind`; these messages are this
- * provider's advice, so another provider may word its own.
+ * Not in the conformance suite: what this provider's `land`, and its gate, tell a lane whose branch
+ * is behind main (ADR 0005). The contract fixes only the refusal, `behind`, and the gate's check
+ * names; these messages are this provider's advice, so another provider may word its own.
  *
  * Two ways a branch falls behind. Usually main moved on and the lane merges it in. Or the owner
  * pressed the host's "Update branch", so origin's copy of the branch has a merge of main that the
@@ -63,6 +63,26 @@ test("land advice: after the owner updated the branch on the host, the lane is t
 
   // Following the advice lands it.
   await a.git("-c", "user.name=agent-a", "-c", "user.email=agent-a@example.invalid", "pull", "-q", "--no-rebase", "origin", branch);
+  expectOk(await a.lanes("land"), "land");
+  expectOk(await w.gate(branch), "gate");
+});
+
+test("gate advice: a branch behind main is told to merge main in, as land says, never to rebase (#109)", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  // a landed before main moved on, so its branch is on origin: a rebase would make its next push a
+  // non-fast-forward, which land does not force.
+  const a = await behindMain(w, true);
+  const branch = BRANCH[T.totals];
+  const { checks } = expectRefused(await w.gate(branch), "gate", "gate");
+  const detail = checks?.find((c) => c.name === "up-to-date")?.detail ?? "";
+  assert.match(detail, /git fetch origin main/, detail);
+  assert.match(detail, /git merge origin\/main/, detail);
+  assert.doesNotMatch(detail, /rebase/, detail);
+
+  // Following the advice lands it.
+  await a.git("fetch", "-q", "origin");
+  await a.git("-c", "user.name=agent-a", "-c", "user.email=agent-a@example.invalid", "merge", "-q", "--no-edit", "origin/main");
   expectOk(await a.lanes("land"), "land");
   expectOk(await w.gate(branch), "gate");
 });

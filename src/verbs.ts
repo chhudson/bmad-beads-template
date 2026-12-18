@@ -339,6 +339,15 @@ export async function release(cwd: string): Promise<ReleaseOutput> {
 }
 
 /**
+ * How a branch takes in a base that has moved on: a merge, never a rebase. A lane that has landed
+ * once has pushed its branch, and `land` pushes without force, so a rebased branch's next push is a
+ * non-fast-forward (#109). `land`'s advice and the gate's say it in these words.
+ */
+function mergeIn(base: string): string {
+  return `merge it in (\`git fetch origin ${base}\`, then \`git merge origin/${base}\`)`;
+}
+
+/**
  * What a lane whose branch is behind main should do. If origin's copy of the branch has commits
  * the lane lacks, such as the merge of main the host's "Update branch" makes, the lane takes them
  * first: merging main locally as well would make the next push a non-fast-forward.
@@ -348,7 +357,7 @@ async function behindAdvice(lane: Lane, branch: string): Promise<string> {
   const fetched = await lane.git.run(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "origin", `+refs/heads/${branch}:${theirs}`]);
   const ahead = fetched.code === 0 && !(await lane.git.test(["merge-base", "--is-ancestor", theirs, "HEAD"]));
   await lane.git.run(["update-ref", "-d", theirs]);
-  const merge = "merge it in (`git fetch origin main`, then `git merge origin/main`)";
+  const merge = mergeIn(MAIN);
   return ahead
     ? `${branch} is behind main, and origin's copy of the branch has commits this lane lacks, such as a merge of main from the host's "Update branch". Take them first (\`git pull --no-rebase origin ${branch}\`), and if main is still missing, ${merge}. Then rerun the tests and land again. Nothing was pushed`
     : `${branch} is behind main, which has moved on since the branch was cut: ${merge}, rerun the tests and land again. Nothing was pushed`;
@@ -513,7 +522,7 @@ export async function gate(cwd: string, opts: { branch: string; base?: string | 
   checks.push({
     name: "up-to-date",
     ok: upToDate,
-    detail: upToDate ? `contains ${baseName}` : `${baseName} has moved on: merge or rebase it in`,
+    detail: upToDate ? `contains ${baseName}` : `${baseName} has moved on: ${mergeIn(baseName)}, rerun the tests and land again`,
   });
 
   if (checks.every((x) => x.ok)) return { ok: true, verb: "gate", ticket, checks };
