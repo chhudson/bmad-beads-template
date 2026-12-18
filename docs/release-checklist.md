@@ -191,6 +191,18 @@ owner's to do; agents prepare and report.
     1.2.0 and `lanes capabilities` listed contract 1's nine verbs. Its GitHub release, "bmad-lanes
     1.2.0", has been marked Latest since 14:25 UTC.
 
+    Done for 1.2.1 on 2026-12-18, the same day, carrying the fix for the race 1.2.0's push run
+    found: `lanes` reads origin with `--refmap=`, so it no longer moves the clone's shared
+    `refs/remotes/origin/main`, and fetches again when another call in the same worktree moved its
+    refs first. Pull request #106 held the fix and the version; its squash merge, ebd1c10, at 14:54
+    UTC, is the release commit. Step 7 changed nothing. On #106's head, 0e6ea47, the suite ran 159
+    tests, 157 passing, none failing, 2 todo, and the typecheck passed; ebd1c10 adds only #105's
+    record of 1.2.0. CI's push run on main (run 50320349804) passed on its first attempt.
+    `bmad-lanes--v1.2.1` and `lanes--v1.2.1` are annotated tags on ebd1c10. 1.2.1 was published at
+    15:05:16 UTC, with `gitHead` ebd1c10 and 55 files, as `latest`. Installed the way the gate
+    installs it, `bmad-lanes --version` printed 1.2.1 and `lanes capabilities` listed contract 1's
+    nine verbs. Its GitHub release, "bmad-lanes 1.2.1", has been marked Latest since 15:21 UTC.
+
 ## After the first release
 
 11. Release v0.5.2 on the `v0` branch (ADR 0004). Its release commit is prepared on the local branch
