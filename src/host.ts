@@ -38,8 +38,12 @@ export interface HostAdapter {
    * no token, no network. Undefined keeps every `landing` claim live, which is the safe reading.
    */
   openBranches(lane: Lane): Promise<ReadonlySet<string> | undefined>;
-  /** Protects main with the rules ADR 0001 sets. Throws if the host refuses. */
-  protectMain(lane: Lane, rules: MainRules): Promise<HostOperation[]>;
+  /**
+   * Protects main with the rules ADR 0001 sets, keeping every check main already requires and
+   * adding the ones `rules` names. Returns what it did and the checks main now requires. Throws if
+   * the host refuses.
+   */
+  protectMain(lane: Lane, rules: MainRules): Promise<{ operations: HostOperation[]; checks: string[] }>;
 }
 
 const none: HostAdapter = {
@@ -77,7 +81,7 @@ const github: HostAdapter = {
       if (e instanceof GitHubError && e.status === 403) throw new Failed("error", `${e.message.replace(/\.?\s*$/, ".")} ${REFUSED_403}`);
       throw e;
     }
-    return [{ name: saved.created ? "create-ruleset" : "update-ruleset", ok: true, detail: saved.url }];
+    return { operations: [{ name: saved.created ? "create-ruleset" : "update-ruleset", ok: true, detail: saved.url }], checks: saved.checks };
   },
   async openBranches(lane) {
     try {

@@ -41,7 +41,9 @@ shared remote already.
    version filled in, and `protect` warns when it would require the gate alone. GitHub allows that
    on a public repository, or on a private one with GitHub Pro, Team or Enterprise Cloud. A private
    repository on GitHub Free cannot be protected: the gate still reports on every pull request, but
-   a failing gate does not block a merge.
+   a failing gate does not block a merge. A rerun keeps every check main already requires and adds
+   the ones you name; to drop one, remove it from the ruleset `bmad-lanes: main` in GitHub's
+   settings.
 4. `npx bmad-lanes lane <name>` makes a lane, a worktree in `.lanes/worktrees/<name>`, and
    `start` (below) makes one and starts it on a ticket. The Lanes section that `install` adds to
    `AGENTS.md` says how a lane claims, builds and lands a ticket.
