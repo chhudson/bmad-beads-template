@@ -145,6 +145,17 @@ owner's to do; agents prepare and report.
     v0.5.2. A release cannot reach a v0 project: v0's updater reads only local git tags shaped
     `vX.Y.Z` (`scripts/update_from_template.py` on `v0`).
 
+    Done for 1.1.1 on 2026-12-17, the same day, carrying one fix from lanes-todo's field test:
+    with no terminal chosen, `start` now says how to have one opened. Pull request #100 held the
+    fix and the version; its squash merge, ce88d10, at 21:20 UTC, is the release commit. Step 7
+    changed nothing. On ce88d10 the suite ran 148 tests, 146 passing, none failing, 2 todo; the
+    typecheck passed, and so did CI's push run on main (run 50160372621). `bmad-lanes--v1.1.1` and
+    `lanes--v1.1.1` are annotated tags on ce88d10. 1.1.1 was published at 23:38:20 UTC, with
+    `gitHead` ce88d10 and 55 files, as `latest`; the registry served it within half a minute.
+    Installed the way the gate installs it, `bmad-lanes --version` printed 1.1.1 and `lanes
+    capabilities` listed contract 1's nine verbs. Its GitHub release, "bmad-lanes 1.1.1", has been
+    marked Latest since 23:41 UTC.
+
 ## After the first release
 
 11. Release v0.5.2 on the `v0` branch (ADR 0004). Its release commit is prepared on the local branch
