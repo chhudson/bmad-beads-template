@@ -288,13 +288,21 @@ async function prune(base: string): Promise<void> {
 }
 
 /**
- * The ticket containers in the plan at `sha`: each top folder of the output folder that keeps its
- * own `<folder>.md` (an initiative, program or epic, in BMAD 7.2.1's layout).
+ * A ticket container's folder name, as BMAD 7.2.1's `tickets.py` matches it (`CONTAINER_DIR_RE`):
+ * `program-`, `initiative-` or `epic-`, then a name.
+ */
+export const CONTAINER_NAME = /^(?:program|initiative|epic)-[^/]+$/;
+
+/**
+ * The ticket containers in the plan at `sha`, as BMAD's `top_level_containers` finds them: each top
+ * folder of the output folder that is named as a container and keeps its own `<folder>.md`. Another
+ * folder that keeps its own file, such as `migration-v6-v7/`, which BMAD's migration leaves behind,
+ * is no container, and `tickets.py` refuses to read one.
  */
 export async function containers(lane: Lane, sha: string, folder: string): Promise<string[]> {
   const listed = await lane.git.run(["ls-tree", "-d", "--name-only", sha, "--", `${folder}/`]);
   const names = listed.stdout.split("\n").filter(Boolean).map((p) => p.slice(p.lastIndexOf("/") + 1));
   const found: string[] = [];
-  for (const name of names) if (await exists(lane, sha, `${folder}/${name}/${name}.md`)) found.push(name);
+  for (const name of names) if (CONTAINER_NAME.test(name) && (await exists(lane, sha, `${folder}/${name}/${name}.md`))) found.push(name);
   return found;
 }

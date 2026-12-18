@@ -36,6 +36,38 @@ test("gate: a pull request that carries no ticket passes", TIMEOUT, async (t) =>
   assert.deepEqual(failing(gate.checks), []);
 });
 
+test("gate: a folder of the plan that holds its own file but is no ticket container, such as BMAD's migration record, is not read as one", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  // BMAD 7's `bmad migrate method` leaves its plan in the output folder, named after its folder:
+  // slide3-os's upgrade rehearsal, 2026-12-17, where every pull request's gate then failed.
+  const o = w.owner;
+  await o.git("fetch", "-q", "origin");
+  await o.git("checkout", "-q", "main");
+  await o.git("reset", "-q", "--hard", "origin/main");
+  await o.write("_bmad-output/migration-v6-v7/migration-v6-v7.md", "---\ntitle: Migration v6 to v7\ntype: migration\nstatus: done\n---\n# Migration v6 to v7\n");
+  await o.commitAll("Migrate the plan from BMAD 6");
+  await o.git("push", "-q", "--no-verify", "origin", "main");
+
+  const docs = await w.machine("docs");
+  await docs.git("switch", "-q", "-c", "docs/readme");
+  await docs.write("README.md", "# Shop\n");
+  await docs.commitAll("Add a README");
+  await docs.push();
+  const plain = expectOk(await w.gate("docs/readme"), "gate");
+  assert.equal(plain.ticket, null);
+  assert.deepEqual(failing(plain.checks), []);
+
+  const a = await w.lane("agent-a");
+  expectOk(await a.lanes("claim", T.totals), "claim");
+  await a.mark(T.totals, "built");
+  await a.commitAll("2.1: built");
+  await a.push();
+  const built = expectOk(await w.gate(BRANCH[T.totals]), "gate");
+  assert.equal(built.ticket?.ticket, T.totals, "the initiative's tickets are still found");
+  assert.deepEqual(failing(built.checks), []);
+});
+
 test("gate: a story that is not built yet fails, and passes once it is", TIMEOUT, async (t) => {
   const w = await World.create();
   t.after(() => w.dispose());
