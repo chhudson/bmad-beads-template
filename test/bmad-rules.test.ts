@@ -87,6 +87,13 @@ test("rules: the build skills and the dev agent resolve with the lanes instructi
     assert.match(facts, /Record each such fact in the plan with where you checked it/, `${skill}: the evidence is recorded`);
   }
   assert.match(JSON.stringify(build["activation_steps_append"]), /--human/, "an interactive build is a person's claim");
+  // #111: the person's build had no word for a heartbeat that fails, which since 1.1.0 includes
+  // exit 1 when lanes cannot check the claim. It stops for the user, where the agent's build halts.
+  assert.match(
+    JSON.stringify(build["activation_steps_append"]),
+    /If heartbeat exits with a code other than 0 or 3, lanes could not check this lane's claim: tell the user what lanes said and stop until they decide/,
+    "the person's activation check says what to do when heartbeat fails",
+  );
   assert.match(String(build["on_complete"]), /offer `\.lanes\/lanes land`/);
 
   const review = surface(await resolve(o, "bmad-code-review"), "workflow");
