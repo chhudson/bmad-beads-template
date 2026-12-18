@@ -71,7 +71,7 @@ stories back. Step 3 archives both and lists them; step 6 moves them.
 ### 3. Take v0 out: `npx bmad-lanes remove-v0`
 
 ```bash
-npx bmad-lanes remove-v0 --dry-run     # what it would do; changes nothing
+npx bmad-lanes remove-v0 --dry-run     # what it would do; changes nothing and runs no bd
 npx bmad-lanes remove-v0
 ```
 
@@ -79,8 +79,10 @@ It refuses unless the tree is clean and the branch is not one that pushes to mai
 
 - It archives beads with `bd export --include-memories` to `../<project>-beads-<date>.jsonl`,
   outside the repository (`--archive <file>` picks the place, and uses a file that is already
-  there), and prints the open beads that are not stories and the memories' names. If the export
-  fails, it changes nothing.
+  there). It prints the open beads that are not stories, the memories' names, and the stories that
+  open beads hold back (step 6). If the export fails, it changes nothing. A dry run does not
+  export, so it lists them only from an archive that is already there: to see them first, run
+  `bd export --include-memories -o <file>` and pass `--archive <file>`.
 - It turns beads' git hooks off (`core.hooksPath`) in this clone.
 - It removes v0's machinery: `.beads/`, the bridge and its tests, `bootstrap.sh`, the template
   updater, `new_project.py`, the bridge and canary workflows, `.template-version`, v0's
@@ -99,6 +101,8 @@ It stages the removals and commits nothing. What it lists for you:
   beads' sync instead of landing. Step 4 checks what you keep against BMAD 7.
 - An edited `AGENTS.md`: remove v0's section, "Agent operating protocol — BMAD × beads", from the
   line it names to the end, after moving any lines of your own out of it.
+- An unedited v0 `SECURITY.md`, named as a whole and kept: it sends vulnerability reports to the
+  template's repository. Write your project's own; step 7 says what bmad-lanes adds to it.
 - Every other line that still mentions beads or the bridge, usually in `.gitignore`,
   `SECURITY.md`'s "What runs without asking", `.github/pull_request_template.md` and `README.md`.
 
@@ -200,33 +204,11 @@ claims one. The Lanes section bmad-lanes writes into AGENTS.md tells agents so.
 
 A bead that is not a story could hold stories back: a `gate` bead waiting on a person's decision,
 or an ordinary task. The migration carries only the plan's own order (`after`), so BMAD 7 offers
-those stories as ready. List them from step 3's archive:
-
-```bash
-uv run --no-project python - ../<project>-beads-<date>.jsonl <<'EOF'
-import json, sys
-beads = {}
-for line in open(sys.argv[1]):
-    b = json.loads(line)
-    if b.get("_type") == "issue":
-        beads[b["id"]] = b
-def labels(b):
-    return b.get("labels") or []
-for s in beads.values():
-    if "story" not in labels(s) or s["status"] == "closed":
-        continue
-    for d in s.get("dependencies") or []:
-        b = beads.get(d["depends_on_id"])
-        if d["type"] == "blocks" and b and b["status"] != "closed" \
-                and "story" not in labels(b) and "epic-gate" not in labels(b):
-            print(b["id"], b["issue_type"], "holds", s["title"].split(":")[0])
-EOF
-```
-
-It prints a line for each open bead and each story it holds back, such as `my-project-fx5 gate
-holds Story 1.7`. It leaves out the bridge's "Epic N complete" markers: in the second rehearsal
-the migrated plan already kept each epic waiting on the one before. In that rehearsal, five gates
-and two tasks held back 23 stories. Check each story's ref with `uv run
+those stories as ready. Step 3 listed them, under "stories that open beads hold back", one line
+for each story and each bead that holds it: `Story <ref>  held by <bead> (<type>): <its title>`
+(`heldStories` in `--json`). It leaves out the bridge's "Epic N complete" markers: in the second
+rehearsal the migrated plan already kept each epic waiting on the one before. In that rehearsal,
+five gates and two tasks held back 23 stories. Check each story's ref with `uv run
 _bmad/method/scripts/tickets.py find <ref>`, then mark it:
 
 ```bash

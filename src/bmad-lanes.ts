@@ -84,6 +84,10 @@ function printRemoveV0(r: RemoveV0Result): void {
     for (const w of r.openWork) console.log(`  ${w.id}  ${w.type}  ${w.labels.join(",")}  ${w.title}`);
   }
   if (r.memories.length) console.log(`memories (bd memories): ${r.memories.join(", ")}`);
+  if (r.heldStories.length) {
+    console.log("stories that open beads hold back (UPGRADING.md step 6 marks each one blocked):");
+    for (const h of r.heldStories) console.log(`  ${h.ref ? `Story ${h.ref}` : h.story}  held by ${h.by} (${h.byType}): ${h.byTitle}`);
+  }
   for (const n of r.notes) console.log(`note: ${n}`);
 }
 

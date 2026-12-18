@@ -3,12 +3,13 @@
  * of UPGRADING.md's steps 2 and 3, found by rehearsing the upgrade on a real v0.5 project.
  *
  * In order: refuse unless the tree is clean and the branch is not one that pushes to main; export
- * beads (issues and memories) to an archive outside the repository, and read from it the open work
- * and memories that step 6 carries over; turn beads' git hooks off; `git rm` v0's machinery, and
- * v0's shared files only where they are byte for byte a version v0 shipped; strip bd's marked
- * blocks and bd's Claude Code hook; delete the untracked beads database once it is archived; then
- * list what is left for a person. It stages the removals and commits nothing. If the archive
- * cannot be made, nothing changes.
+ * beads (issues and memories) to an archive outside the repository, and read from it the open work,
+ * memories and held-back stories that step 6 carries over; turn beads' git hooks off; `git rm`
+ * v0's machinery, and v0's shared files only where they are byte for byte a version v0 shipped;
+ * strip bd's marked blocks and bd's Claude Code hook; delete the untracked beads database once it
+ * is archived; then list what is left for a person. It stages the removals and commits nothing. If
+ * the archive cannot be made, nothing changes. A dry run never runs `bd`: it lists from an archive
+ * only when one is already there.
  */
 
 import { existsSync } from "node:fs";
@@ -61,6 +62,15 @@ export function withoutBdBlocks(text: string): string {
 /** What a person still has to look at: the search UPGRADING.md gives, minus BMAD's own folders. */
 const V0_MENTION = "bmad_beads|beads|bootstrap\\.sh|update_from_template|(^|[^[:alnum:]_])bd (ready|show|list|prime|close|create|dolt|remember|update)";
 
+/** The same search for text this run writes, which `git grep` cannot read in a dry run. */
+const V0_MENTION_RE = new RegExp(V0_MENTION.replace("[:alnum:]", "A-Za-z0-9"), "i");
+
+/** A shared file v0 shipped that the project still needs: named for a person when unedited, never removed. */
+const V0_REWRITE: Record<string, string> = {
+  "SECURITY.md":
+    "exactly as v0 shipped it: it sends vulnerability reports to the template's repository and lists v0's tools as what runs without asking. Write this project's own policy; UPGRADING.md step 7 says what bmad-lanes adds to it",
+};
+
 /** Version of each shared file v0 ever shipped, as git blob ids (`assets/v0-files.json`). */
 export type KnownBlobs = Record<string, readonly string[]>;
 
@@ -91,6 +101,13 @@ export interface RemoveV0Result {
   openWork: Array<{ id: string; type: string; labels: string[]; title: string }>;
   /** `bd remember` keys, from the archive: step 6 keeps the ones still true. */
   memories: string[];
+  /**
+   * Open stories that an open bead other than a story holds back through a `blocks` dependency,
+   * from the archive: step 6 marks each one blocked. The bridge's epic markers (`epic-gate`) are
+   * left out, since the migrated plan orders the epics. `ref` is the story's, from its title
+   * (`Story <ref>: …`), or empty when the title has none.
+   */
+  heldStories: Array<{ ref: string; story: string; by: string; byType: string; byTitle: string }>;
   changes: V0Change[];
   /** Files that keep v0's content but also hold the project's own: a person edits them. */
   byHand: V0Finding[];
@@ -129,22 +146,60 @@ async function hasBeadsDatabase(root: string): Promise<boolean> {
   return (await readdir(dir)).some((n) => n === "embeddeddolt" || n === "dolt" || n === "proxieddb" || n.endsWith(".db"));
 }
 
-function readArchive(text: string): Pick<RemoveV0Result, "openWork" | "memories"> {
+interface ArchivedBead {
+  _type?: string;
+  key?: string;
+  id?: string;
+  status?: string;
+  issue_type?: string;
+  labels?: string[] | null;
+  title?: string;
+  dependencies?: Array<{ depends_on_id?: string; type?: string }> | null;
+}
+
+function readArchive(text: string): Pick<RemoveV0Result, "openWork" | "memories" | "heldStories"> {
   const openWork: RemoveV0Result["openWork"] = [];
   const memories: string[] = [];
+  const beads = new Map<string, ArchivedBead>();
   for (const line of text.split("\n")) {
     if (!line.trim()) continue;
-    const r = JSON.parse(line) as { _type?: string; key?: string; id?: string; status?: string; issue_type?: string; labels?: string[] | null; title?: string };
+    const r = JSON.parse(line) as ArchivedBead;
     if (r._type === "memory") {
       if (r.key) memories.push(r.key);
       continue;
     }
+    if (r.id) beads.set(r.id, r);
     const labels = r.labels ?? [];
     if (r.id && r.status !== "closed" && r.issue_type !== "epic" && !labels.includes("story")) {
       openWork.push({ id: r.id, type: r.issue_type ?? "", labels, title: r.title ?? "" });
     }
   }
-  return { openWork, memories };
+  const isStory = (b: ArchivedBead): boolean => (b.labels ?? []).includes("story");
+  const heldStories: RemoveV0Result["heldStories"] = [];
+  for (const s of beads.values()) {
+    if (!isStory(s) || s.status === "closed") continue;
+    for (const d of s.dependencies ?? []) {
+      const b = d.type === "blocks" && d.depends_on_id ? beads.get(d.depends_on_id) : undefined;
+      if (!b?.id || b.status === "closed" || b.issue_type === "epic" || isStory(b) || (b.labels ?? []).includes("epic-gate")) continue;
+      const ref = /^Story ([^:]+):/.exec(s.title ?? "")?.[1]?.trim() ?? "";
+      heldStories.push({ ref, story: s.id ?? "", by: b.id, byType: b.issue_type ?? "", byTitle: b.title ?? "" });
+    }
+  }
+  return { openWork, memories, heldStories };
+}
+
+/** Today's date where this runs, as YYYY-MM-DD: the date a person sees on their clock. */
+function localDate(at = new Date()): string {
+  const pad = (n: number): string => String(n).padStart(2, "0");
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+}
+
+/** `path:line:text` for each line of a text this run writes that still mentions v0, as `git grep -n` prints them. */
+function mentionsIn(path: string, text: string): string[] {
+  return text
+    .split("\n")
+    .map((line, i) => (V0_MENTION_RE.test(line) ? `${path}:${i + 1}:${line}` : ""))
+    .filter(Boolean);
 }
 
 /** `.claude/settings.json` without bd's hooks and the bridge's and bd's permissions; undefined when nothing changes. */
@@ -183,7 +238,7 @@ export async function removeV0(cwd: string, opts: RemoveV0Options): Promise<Remo
   const root = top.stdout.trim();
   if (top.code !== 0 || !root) throw new Failed("error", `not inside a git repository: ${cwd}`);
   const git = new Git(root);
-  const result: RemoveV0Result = { ok: false, dryRun: opts.dryRun, root, archive: null, openWork: [], memories: [], changes: [], byHand: [], mentions: [], notes: [] };
+  const result: RemoveV0Result = { ok: false, dryRun: opts.dryRun, root, archive: null, openWork: [], memories: [], heldStories: [], changes: [], byHand: [], mentions: [], notes: [] };
   const refuse = (message: string): never => {
     throw new RemoveV0Refused(message, result);
   };
@@ -206,7 +261,7 @@ export async function removeV0(cwd: string, opts: RemoveV0Options): Promise<Remo
   // The archive comes first: until it exists, nothing else may change.
   const hadDatabase = await hasBeadsDatabase(root);
   if (hadDatabase) {
-    const date = opts.today ?? new Date().toISOString().slice(0, 10);
+    const date = opts.today ?? localDate();
     const path = resolve(root, opts.archive ?? join("..", `${basename(root)}-beads-${date}.jsonl`));
     const inside = relative(root, path);
     if (!inside.startsWith("..") && !isAbsolute(inside)) refuse(`the beads archive must be outside the repository, not ${inside}`);
@@ -224,6 +279,11 @@ export async function removeV0(cwd: string, opts: RemoveV0Options): Promise<Remo
       }
     }
     if (existsSync(path)) Object.assign(result, readArchive(await readFile(path, "utf8")));
+    else if (opts.dryRun) {
+      result.notes.push(
+        "a dry run does not export beads, so it cannot list the open beads, memories and held stories step 6 carries: to see them now, run `bd export --include-memories -o <file>` yourself and pass --archive <file>, which the run then uses as it is",
+      );
+    }
   }
 
   const removals: string[] = [];
@@ -247,9 +307,20 @@ export async function removeV0(cwd: string, opts: RemoveV0Options): Promise<Remo
     }
   }
   const known = opts.known ?? (await knownV0Blobs());
+  /** Files named whole for a person, whose lines are not listed again one by one. */
+  const wholeV0 = new Set<string>();
   for (const [path, blobs] of Object.entries(known)) {
     if (!existsSync(join(root, path)) || !(await tracked(git, path))) continue;
     const blob = await git.out(["hash-object", "--", path]);
+    const rewrite = V0_REWRITE[path];
+    if (rewrite !== undefined) {
+      // Edited, it is the project's own now; its lines that still mention v0 are listed below.
+      if (blobs.includes(blob)) {
+        result.byHand.push({ path, detail: rewrite });
+        wholeV0.add(path);
+      }
+      continue;
+    }
     if (blobs.includes(blob)) {
       removals.push(path);
       result.changes.push({ path, action: "remove", detail: "exactly as v0 shipped it" });
@@ -268,6 +339,8 @@ export async function removeV0(cwd: string, opts: RemoveV0Options): Promise<Remo
   }
   if (removals.length && !opts.dryRun) await git.out(["rm", "-r", "-q", "--", ...removals]);
 
+  /** What this run writes into files it edits: what is left in them to read, in a dry run too. */
+  const written = new Map<string, string>();
   for (const path of ["CLAUDE.md", "AGENTS.md"]) {
     const abs = join(root, path);
     if (removals.includes(path) || !existsSync(abs)) continue;
@@ -275,6 +348,7 @@ export async function removeV0(cwd: string, opts: RemoveV0Options): Promise<Remo
     const stripped = withoutBdBlocks(text);
     if (stripped !== text) {
       result.changes.push({ path, action: "edit", detail: "removed the block bd setup wrote (BEGIN/END BEADS INTEGRATION)" });
+      written.set(path, stripped);
       if (!opts.dryRun) await writeFile(abs, stripped);
     }
   }
@@ -284,6 +358,7 @@ export async function removeV0(cwd: string, opts: RemoveV0Options): Promise<Remo
       const next = withoutBd(await readFile(settings, "utf8"));
       if (next !== undefined) {
         result.changes.push({ path: ".claude/settings.json", action: "edit", detail: `removed bd's hooks and the bridge's and bd's permissions${next.trim() === "{}" ? "; it is now empty" : ""}` });
+        written.set(".claude/settings.json", next);
         if (!opts.dryRun) await writeFile(settings, next);
       }
     } catch (e) {
@@ -301,10 +376,20 @@ export async function removeV0(cwd: string, opts: RemoveV0Options): Promise<Remo
 
   const grep = await git.run(["grep", "-n", "-I", "-i", "-E", V0_MENTION, "--", ".", ":(exclude)_bmad-output", ":(exclude).claude/skills", ":(exclude)_bmad"]);
   if (grep.code !== 0 && grep.code !== 1) throw new Failed("error", `git grep exited ${grep.code}: ${grep.stderr.trim()}`);
-  const gone = (line: string): boolean => removals.some((p) => line.startsWith(`${p}:`) || line.startsWith(`${p}/`));
-  result.mentions = grep.stdout
-    .split("\n")
-    .filter((l) => l && !gone(l))
+  // Lines of removed files and of files named whole go; files this run edits are read as it leaves
+  // them, which `git grep` sees only after a real run.
+  const skip = [...removals, ...wholeV0, ...written.keys()];
+  const gone = (line: string): boolean => skip.some((p) => line.startsWith(`${p}:`) || line.startsWith(`${p}/`));
+  const at = (line: string): [string, number] => {
+    const m = /^(.*?):(\d+):/.exec(line);
+    return m ? [m[1] ?? "", Number(m[2])] : [line, 0];
+  };
+  result.mentions = [...grep.stdout.split("\n").filter((l) => l && !gone(l)), ...[...written].flatMap(([p, text]) => mentionsIn(p, text))]
+    .sort((a, b) => {
+      const [pa, la] = at(a);
+      const [pb, lb] = at(b);
+      return pa < pb ? -1 : pa > pb ? 1 : la - lb;
+    })
     .map((l) => (l.length > 160 ? `${l.slice(0, 157)}...` : l));
 
   result.notes.push(
@@ -312,7 +397,8 @@ export async function removeV0(cwd: string, opts: RemoveV0Options): Promise<Remo
     "next, UPGRADING.md step 4: npx -y bmad-method@7.2.1 install -m method -t claude-code -y --no-telemetry, then ask your agent for `bmad setup` and `bmad migrate method`",
   );
   if (result.openWork.length || result.memories.length) {
-    result.notes.push(`UPGRADING.md step 6 carries the ${result.openWork.length} open beads and ${result.memories.length} memories listed here into BMAD 7, once its ticket tree exists`);
+    const held = result.heldStories.length ? `, and marks the ${result.heldStories.length} held stories blocked` : "";
+    result.notes.push(`UPGRADING.md step 6 carries the ${result.openWork.length} open beads and ${result.memories.length} memories listed here into BMAD 7, once its ticket tree exists${held}`);
   }
   result.ok = true;
   return result;

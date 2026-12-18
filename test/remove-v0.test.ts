@@ -68,6 +68,59 @@ const SETTINGS = {
   permissions: { allow: ["Bash(uv run scripts/bmad_beads.py status:*)", "Bash(bd ready:*)", "Bash(npm test)"] },
 };
 
+/** Today's date in a time zone, as YYYY-MM-DD. */
+function dateIn(timeZone: string, at = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit", day: "2-digit" }).format(at);
+}
+
+/**
+ * An archive whose open stories are held back the ways beads can hold them: by a gate, by an
+ * ordinary task, by the bridge's epic marker, by a closed bead and by another story.
+ */
+const HELD = [
+  { id: "p-g", title: "Gate (Ana): approve the pricing contract", status: "open", issue_type: "gate", labels: [] },
+  { id: "p-t", title: "Decide the cart's currency", status: "open", issue_type: "task", labels: ["discovered"] },
+  { id: "p-m", title: "Epic 1 complete", status: "open", issue_type: "task", labels: ["bmad-epic", "epic-1", "epic-gate"] },
+  { id: "p-c", title: "Settled question", status: "closed", issue_type: "task", labels: [] },
+  { id: "p-e", title: "Epic 2", status: "open", issue_type: "epic", labels: ["bmad-epic", "epic-2"] },
+  {
+    id: "p-1",
+    title: "Story 1.1: Pricing contract",
+    status: "closed",
+    issue_type: "task",
+    labels: ["story", "epic-1"],
+    dependencies: [{ issue_id: "p-1", depends_on_id: "p-g", type: "blocks" }],
+  },
+  {
+    id: "p-2",
+    title: "Story 1.2: Pricing rules",
+    status: "open",
+    issue_type: "task",
+    labels: ["story", "epic-1"],
+    dependencies: [
+      { issue_id: "p-2", depends_on_id: "p-g", type: "blocks" },
+      { issue_id: "p-2", depends_on_id: "p-m", type: "blocks" },
+      { issue_id: "p-2", depends_on_id: "p-c", type: "blocks" },
+    ],
+  },
+  {
+    id: "p-5",
+    title: "Story 2.1: Cart totals",
+    status: "open",
+    issue_type: "task",
+    labels: ["story", "epic-2"],
+    dependencies: [
+      { issue_id: "p-5", depends_on_id: "p-e", type: "parent-child" },
+      { issue_id: "p-5", depends_on_id: "p-2", type: "blocks" },
+      { issue_id: "p-5", depends_on_id: "p-t", type: "discovered-from" },
+      { issue_id: "p-5", depends_on_id: "p-t", type: "blocks" },
+    ],
+  },
+  { _type: "memory", key: "a-ruling", value: "We decided this." },
+]
+  .map((r) => JSON.stringify(r))
+  .join("\n");
+
 interface Project {
   root: string;
   env: NodeJS.ProcessEnv;
@@ -77,7 +130,7 @@ interface Project {
 }
 
 /** A v0.5 project as `bd init` and the template leave it, on a branch of its own. `bd` works unless `bdFails`. */
-async function v0Project(t: TestContext, opts: { bdFails?: boolean } = {}): Promise<Project> {
+async function v0Project(t: TestContext, opts: { bdFails?: boolean; files?: Record<string, string> } = {}): Promise<Project> {
   // The real path: git reports the repository by it, and macOS's tmpdir is under a symlink.
   const home = await realpath(await mkdtemp(join(tmpdir(), "remove-v0-")));
   t.after(() => rm(home, { recursive: true, force: true }));
@@ -118,6 +171,7 @@ async function v0Project(t: TestContext, opts: { bdFails?: boolean } = {}): Prom
     "CLAUDE.md": CLAUDE,
     ".claude/settings.json": `${JSON.stringify(SETTINGS, null, 2)}\n`,
     "README.md": "# proj\n\n```bash\nuv run scripts/bmad_beads.py status\n```\n",
+    ...opts.files,
   };
   for (const [path, text] of Object.entries(files)) {
     await mkdir(dirname(join(root, path)), { recursive: true });
@@ -168,7 +222,7 @@ test("remove-v0: archives beads first, then takes v0 out and stages it, committi
   assert.equal(r.code, 0, r.stdout);
 
   // The archive, outside the repository, and what step 6 carries over.
-  const archive = join(dirname(p.root), `${basename(p.root)}-beads-${new Date().toISOString().slice(0, 10)}.jsonl`);
+  const archive = join(dirname(p.root), `${basename(p.root)}-beads-${dateIn(Intl.DateTimeFormat().resolvedOptions().timeZone)}.jsonl`);
   assert.deepEqual(r.json["archive"], { path: archive, made: true });
   assert.equal(await readFile(archive, "utf8"), `${ARCHIVE}\n`);
   assert.match(await readFile(p.bdLog, "utf8"), /^export --include-memories -o /);
@@ -292,4 +346,81 @@ test("remove-v0: assets/v0-files.json lists every version v0 shipped of each sha
     }
     assert.deepEqual([...blobs].sort(), [...found].sort(), path);
   }
+});
+
+test("remove-v0: names the archive with the local date, not UTC's", TIMEOUT, async (t) => {
+  // A zone where today's date is not UTC's right now: UTC+14 from 10:00 UTC, UTC-12 before 12:00.
+  const zone = new Date().getUTCHours() >= 11 ? "Pacific/Kiritimati" : "Etc/GMT+12";
+  const local = dateIn(zone);
+  assert.notEqual(local, new Date().toISOString().slice(0, 10), `${zone} is on UTC's date: the test would prove nothing`);
+  const p = await v0Project(t);
+  p.env["TZ"] = zone;
+  const r = await p.removeV0("--dry-run");
+  assert.equal(r.code, 0, r.stdout);
+  assert.equal((r.json["archive"] as { path: string }).path, join(dirname(p.root), `${basename(p.root)}-beads-${local}.jsonl`));
+});
+
+test("remove-v0: a dry run with no archive yet says it cannot list what step 6 carries, and how to see it", TIMEOUT, async (t) => {
+  const p = await v0Project(t);
+  const r = await p.removeV0("--dry-run");
+  assert.equal(r.code, 0, r.stdout);
+  assert.deepEqual(r.json["openWork"], []);
+  const notes = (r.json["notes"] as string[]).join("\n");
+  assert.match(notes, /a dry run does not export beads, so it cannot list the open beads, memories and held stories step 6 carries/);
+  assert.match(notes, /bd export --include-memories -o <file>.*--archive <file>/);
+  assert.equal(existsSync(p.bdLog), false, "bd never ran");
+});
+
+test("remove-v0: a dry run lists the same lines still to read as the run itself", TIMEOUT, async (t) => {
+  const dry = await v0Project(t);
+  const real = await v0Project(t);
+  const d = await dry.removeV0("--dry-run");
+  const r = await real.removeV0();
+  assert.equal(d.code, 0, d.stdout);
+  assert.equal(r.code, 0, r.stdout);
+  // The two projects differ only in their folder, which no listed line names.
+  assert.deepEqual(d.json["mentions"], r.json["mentions"]);
+  const mentions = d.json["mentions"] as string[];
+  assert.ok(mentions.some((m) => m.startsWith("README.md:")), JSON.stringify(mentions));
+  // A file this run edits is still read: AGENTS.md keeps v0's section for a person to remove.
+  assert.ok(mentions.includes("AGENTS.md:7:# Agent operating protocol — BMAD × beads"), JSON.stringify(mentions));
+  assert.ok(!mentions.some((m) => m.startsWith(".claude/settings.json:") || m.startsWith("CLAUDE.md:")), JSON.stringify(mentions));
+});
+
+test("remove-v0: lists the stories that open beads other than stories hold back, a dry run included", TIMEOUT, async (t) => {
+  const p = await v0Project(t, { bdFails: true });
+  const archive = join(dirname(p.root), "held.jsonl");
+  await writeFile(archive, `${HELD}\n`);
+  const held = [
+    { ref: "1.2", story: "p-2", by: "p-g", byType: "gate", byTitle: "Gate (Ana): approve the pricing contract" },
+    { ref: "2.1", story: "p-5", by: "p-t", byType: "task", byTitle: "Decide the cart's currency" },
+  ];
+  const d = await p.removeV0("--dry-run", "--archive", archive);
+  assert.equal(d.code, 0, d.stdout);
+  assert.deepEqual(d.json["heldStories"], held);
+  assert.doesNotMatch((d.json["notes"] as string[]).join("\n"), /does not export/, "the archive is there, so the dry run lists from it");
+
+  const r = await p.removeV0("--archive", archive);
+  assert.equal(r.code, 0, r.stdout);
+  assert.deepEqual(r.json["heldStories"], held);
+  assert.match((r.json["notes"] as string[]).join("\n"), /UPGRADING\.md step 6 carries the 3 open beads and 1 memories listed here.*and marks the 2 held stories blocked/);
+  assert.equal(existsSync(p.bdLog), false, "bd never ran");
+});
+
+test("remove-v0: the fixture SECURITY.md is a version v0 shipped", async () => {
+  const known = await knownV0Blobs();
+  const blob = (await check("git", ["hash-object", "--no-filters", join(REPO_ROOT, "test", "fixtures", "v0.5.0-SECURITY.md")], { cwd: REPO_ROOT })).trim();
+  assert.ok((known["SECURITY.md"] ?? []).includes(blob), `${blob} is not among v0's SECURITY.md versions`);
+});
+
+test("remove-v0: an unedited v0 SECURITY.md is named whole for a person to rewrite, and kept", TIMEOUT, async (t) => {
+  const security = await readFile(join(REPO_ROOT, "test", "fixtures", "v0.5.0-SECURITY.md"), "utf8");
+  const p = await v0Project(t, { files: { "SECURITY.md": security } });
+  const r = await p.removeV0();
+  assert.equal(r.code, 0, r.stdout);
+  const byHand = r.json["byHand"] as Array<{ path: string; detail: string }>;
+  assert.match(byHand.find((f) => f.path === "SECURITY.md")?.detail ?? "", /exactly as v0 shipped it.*template's repository.*step 7/);
+  assert.equal(await readFile(join(p.root, "SECURITY.md"), "utf8"), security, "kept as it is");
+  assert.doesNotMatch(await p.git("diff", "--cached", "--name-status"), /SECURITY\.md/);
+  assert.ok(!(r.json["mentions"] as string[]).some((m) => m.startsWith("SECURITY.md:")), "named whole, not line by line");
 });
