@@ -101,6 +101,30 @@ test("claims: two renewals from the same lane at once both succeed; only another
   assert.equal(events.length, written, "the log holds exactly the renewals heartbeat said it wrote");
 });
 
+test("claims: calls at once, in one lane and in lanes of one clone, all succeed after origin moves", TIMEOUT, async (t) => {
+  // An agent, its session's hook and a person's status read, in two lanes of one clone, each
+  // reading origin just after it moved: every read wants the same refs brought up to date.
+  // Seen on CI (run 50312880202): one heartbeat of two lost a local ref lock and said origin
+  // could not be reached.
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  const b = await w.lane("agent-b");
+  const elsewhere = await w.machine("elsewhere");
+  expectOk(await a.lanes("claim", T.totals), "claim");
+  for (let round = 0; round < 3; round++) {
+    await elsewhere.git("-c", "user.name=elsewhere", "-c", "user.email=elsewhere@example.invalid", "commit", "-q", "--allow-empty", "-m", `round ${round}`);
+    await elsewhere.git("push", "-q", "--no-verify", "origin", "HEAD:main");
+    const calls = [
+      ...Array.from({ length: 4 }, () => ["heartbeat", () => a.lanes("heartbeat")] as const),
+      ...Array.from({ length: 4 }, () => ["status", () => a.lanes("status")] as const),
+      ...Array.from({ length: 4 }, () => ["status", () => b.lanes("status")] as const),
+    ];
+    const results = await race(calls.map(([, call]) => call));
+    results.forEach((r, i) => expectOk(r, calls[i]?.[0] ?? "status"));
+  }
+});
+
 test("claims: heartbeat renews only once a third of the lease has passed, never shortens a claim, and says whether it renewed", TIMEOUT, async (t) => {
   const w = await World.create();
   t.after(() => w.dispose());
