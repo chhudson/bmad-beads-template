@@ -86,7 +86,10 @@ owner's to do; agents prepare and report.
     names you: with a lapsed sign-in, npm answers the upload with 404 Not Found rather than asking
     you to sign in (seen at 1.0.3), and `npm login` renews it. `claude plugin tag plugin` adds the
     plugin's own tag, `lanes--v<version>`, after checking that the manifest and the marketplace
-    entry agree.
+    entry agree. Once npm serves the version, publish its GitHub release on the tag, marked Latest:
+    `gh release create bmad-lanes--v<version> --verify-tag --title "bmad-lanes <version>"
+    --notes-file <notes> --latest`. Without `--verify-tag`, a tag missing from GitHub is made from
+    the default branch's newest commit, which need not be the release commit.
     First release: `npm deprecate bmad-lanes@0.0.1 "placeholder; use 1.0.0 or later"`, then check
     that `npm view bmad-lanes dist-tags` shows `latest` at the new version.
 
