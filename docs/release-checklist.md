@@ -173,6 +173,24 @@ owner's to do; agents prepare and report.
     12:53 UTC. In a scratch copy of slide3-os's migrated plan, `lanes gate` failed a branch with
     no ticket under 1.1.1 and passed it under 1.1.2.
 
+    Done for 1.2.0 on 2026-12-18, the same day, carrying `remove-v0`'s changes from the same
+    rehearsal: it lists the stories that open beads hold back (`heldStories`, the new field that
+    makes this a minor release), a dry run says what it cannot list, the archive takes the local
+    date, and an unedited v0 `SECURITY.md` is named whole. Pull request #104 held the change, the
+    version and the guide's steps 3 and 6; its squash merge, f461c3b, at 14:13 UTC, is the release
+    commit. Step 7 changed nothing. Before #104 was rebased onto #102 and #103, which changed only
+    docs, the suite ran 156 tests, 154 passing, none failing, 2 todo; the typecheck passed, and so
+    did CI's run on #104's head, 04f0b9d, which has f461c3b's tree. CI's push run on main (run
+    50312880202) failed its first attempt on a test 1.2.0 did not touch, "claims: two renewals from
+    the same lane at once both succeed": two heartbeats in one worktree fetched into the same local
+    claim ref, and the loser's lock failure was reported as "cannot reach origin". It passed on the
+    rerun, and the tags waited for that. The race is older than 1.2.0 and is the next fix.
+    `bmad-lanes--v1.2.0` and `lanes--v1.2.0` are annotated tags on f461c3b. 1.2.0 was published at
+    14:25:15 UTC, with `gitHead` f461c3b and 55 files, as `latest`; npm first answered that it was
+    still processing it. Installed the way the gate installs it, `bmad-lanes --version` printed
+    1.2.0 and `lanes capabilities` listed contract 1's nine verbs. Its GitHub release, "bmad-lanes
+    1.2.0", has been marked Latest since 14:25 UTC.
+
 ## After the first release
 
 11. Release v0.5.2 on the `v0` branch (ADR 0004). Its release commit is prepared on the local branch
