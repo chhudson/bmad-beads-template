@@ -86,7 +86,10 @@ owner's to do; agents prepare and report.
     names you: with a lapsed sign-in, npm answers the upload with 404 Not Found rather than asking
     you to sign in (seen at 1.0.3), and `npm login` renews it. `claude plugin tag plugin` adds the
     plugin's own tag, `lanes--v<version>`, after checking that the manifest and the marketplace
-    entry agree.
+    entry agree. Once npm serves the version, publish its GitHub release on the tag, marked Latest:
+    `gh release create bmad-lanes--v<version> --verify-tag --title "bmad-lanes <version>"
+    --notes-file <notes> --latest`. Without `--verify-tag`, a tag missing from GitHub is made from
+    the default branch's newest commit, which need not be the release commit.
     First release: `npm deprecate bmad-lanes@0.0.1 "placeholder; use 1.0.0 or later"`, then check
     that `npm view bmad-lanes dist-tags` shows `latest` at the new version.
 
@@ -144,6 +147,31 @@ owner's to do; agents prepare and report.
     of 1.x, "bmad-lanes 1.1.0" on `bmad-lanes--v1.1.0`, marked Latest at 15:15 UTC in place of
     v0.5.2. A release cannot reach a v0 project: v0's updater reads only local git tags shaped
     `vX.Y.Z` (`scripts/update_from_template.py` on `v0`).
+
+    Done for 1.1.1 on 2026-12-17, the same day, carrying one fix from lanes-todo's field test:
+    with no terminal chosen, `start` now says how to have one opened. Pull request #100 held the
+    fix and the version; its squash merge, ce88d10, at 21:20 UTC, is the release commit. Step 7
+    changed nothing. On ce88d10 the suite ran 148 tests, 146 passing, none failing, 2 todo; the
+    typecheck passed, and so did CI's push run on main (run 50160372621). `bmad-lanes--v1.1.1` and
+    `lanes--v1.1.1` are annotated tags on ce88d10. 1.1.1 was published at 23:38:20 UTC, with
+    `gitHead` ce88d10 and 55 files, as `latest`; the registry served it within half a minute.
+    Installed the way the gate installs it, `bmad-lanes --version` printed 1.1.1 and `lanes
+    capabilities` listed contract 1's nine verbs. Its GitHub release, "bmad-lanes 1.1.1", has been
+    marked Latest since 23:41 UTC.
+
+    Done for 1.1.2 on 2026-12-18, carrying one fix from slide3-os's upgrade rehearsal: the gate
+    reads only `program-`, `initiative-` and `epic-` folders as ticket containers, as BMAD's
+    `tickets.py` does. Before, after a BMAD 6 to 7 migration, the gate failed every pull request on
+    the migration's own record in `_bmad-output/migration-v6-v7/`. Pull request #101 held the fix
+    and the version; its squash merge, 337255e, at 12:06 UTC, is the release commit. Step 7 changed
+    nothing. The suite ran on #101's head, 17a0cbf, which has 337255e's tree: 150 tests, 148
+    passing, none failing, 2 todo. The typecheck passed, and so did CI's push run on main (run
+    50291827386). `bmad-lanes--v1.1.2` and `lanes--v1.1.2` are annotated tags on 337255e. 1.1.2 was
+    published at 12:51:12 UTC, with `gitHead` 337255e and 55 files, as `latest`. Installed the way
+    the gate installs it, `bmad-lanes --version` printed 1.1.2 and `lanes capabilities` listed
+    contract 1's nine verbs. Its GitHub release, "bmad-lanes 1.1.2", has been marked Latest since
+    12:53 UTC. In a scratch copy of slide3-os's migrated plan, `lanes gate` failed a branch with
+    no ticket under 1.1.1 and passed it under 1.1.2.
 
 ## After the first release
 
