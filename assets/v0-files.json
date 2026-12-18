@@ -1,6 +1,6 @@
 {
-  "about": "Every version of each file below that bmad-beads-template v0 ever shipped, as git blob ids, from the whole history of its v0 branch (at 99f73b5). `bmad-lanes remove-v0` removes one of these files only when it is still exactly one of them; an edited one is the project's to clean by hand. Regenerate with the snippet in test/remove-v0.test.ts.",
-  "source": "chhudson/bmad-beads-template, branch v0 at 99f73b5",
+  "about": "Every version of each file below that bmad-beads-template v0 ever shipped, as git blob ids, from the whole history of its v0 branch (at 7ccd9f5, v0.5.2). `bmad-lanes remove-v0` removes one of these files only when it is still exactly one of them; an edited one is the project's to clean by hand. SECURITY.md is never removed: unedited, it is named for a person to rewrite. Regenerate with the snippet in test/remove-v0.test.ts.",
+  "source": "chhudson/bmad-beads-template, branch v0 at 7ccd9f5 (v0.5.2)",
   "blobs": {
     "AGENTS.md": [
       "0123e47ef3ccfa25ae22599eee05931332e632d0",
@@ -9,6 +9,15 @@
       "91df292201650739cb790e08b9a2a8ddd6da1db8",
       "a6ae334a105a9c780acd8744a2e28fbab413a578",
       "e10cfdf0456e52f47c4dd2e37a76309099480dcc"
+    ],
+    "SECURITY.md": [
+      "089c15396a8a01e3c94e98895b95740159efa0da",
+      "0f741f23fb69f5d67f6a8bb36a9b01ab473c55a3",
+      "266bd62ca822b71a743c09a68f843db13888b0a1",
+      "381b442664cbfc8f31e1660f57d6a47b91fb986d",
+      "81955e80eb982c3155e9e84fd82421429ced6b05",
+      "cd120321407e9d01bf75322c8e7445322fe51856",
+      "db07b2293f7de016b199cc2b34b56ca6b28683c6"
     ],
     "Taskfile.yml": [
       "350431170d7cce9ac44ae079fd1fbf2f1706b22c",
