@@ -53,26 +53,46 @@ export function claimRef(initiative: string, ticket: string): string {
   return `refs/claims/${initiative}/${ticket}`;
 }
 
+/** How often `sync` fetches again when another call in this worktree moved the same refs first. */
+const SYNC_ATTEMPTS = 6;
+
+/** git's words when a ref changed between reading it and locking it, or another process holds its lock. */
+const LOCAL_LOCK = /cannot lock ref '[^']+'/i;
+
 /**
  * Fetches origin's main and every claim ref into this worktree's namespace, plus any `extra`
  * refspecs. A remote that cannot be reached is a failure of the verb: claims fail closed.
+ *
+ * `--refmap=` keeps the fetch to those refspecs: without it, git also moves the clone's
+ * `refs/remotes/origin/main`, which every worktree of the clone shares, so lanes would contend
+ * for its lock and move a person's `origin/main` under them. Calls in one worktree still share
+ * its refs (an agent's heartbeat and its session's hook): when another fetch moved them first,
+ * git refuses the update, and this fetches again, which finds them current.
  */
 export async function sync(lane: Lane, extra: string[] = []): Promise<void> {
-  const r = await lane.git.run([
+  const args = [
     "fetch",
     "--quiet",
     "--no-tags",
     "--prune",
     "--no-write-fetch-head",
     "--no-auto-maintenance",
+    "--refmap=",
     "origin",
     `+refs/heads/${MAIN}:${LOCAL_MAIN}`,
     `+refs/claims/*:${LOCAL_CLAIMS}*`,
     ...extra,
-  ]);
-  if (r.code === 0) return;
-  if (/couldn't find remote ref/i.test(r.stderr)) throw new Failed("error", firstLine(r.stderr));
-  throw new Failed("unreachable", `cannot reach origin: ${firstLine(r.stderr)}`);
+  ];
+  for (let attempt = 1; ; attempt++) {
+    const r = await lane.git.run(args);
+    if (r.code === 0) return;
+    if (/couldn't find remote ref/i.test(r.stderr)) throw new Failed("error", firstLine(r.stderr));
+    if (!LOCAL_LOCK.test(r.stderr)) throw new Failed("unreachable", `cannot reach origin: ${firstLine(r.stderr)}`);
+    if (attempt === SYNC_ATTEMPTS) {
+      throw new Failed("error", `another git command in this worktree kept its refs locked through ${SYNC_ATTEMPTS} fetches: ${firstLine(r.stderr)}`);
+    }
+    await new Promise((done) => setTimeout(done, 25 * 2 ** attempt + Math.random() * 50));
+  }
 }
 
 export async function mainSha(lane: Lane): Promise<string> {
