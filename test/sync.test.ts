@@ -5,8 +5,8 @@
  * person's `origin/main` under them. Not in the conformance suite: this is how bmad-lanes uses git.
  */
 import assert from "node:assert/strict";
-import { mkdir, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { chmod, mkdir, rm, writeFile } from "node:fs/promises";
+import { delimiter, dirname, join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BRANCH, T } from "./support/fixture.ts";
@@ -100,4 +100,35 @@ test("claim: a fetch of the ticket's branch that fails is not read as 'not on or
   await rm(lock);
   expectOk(await b.lanes("claim", T.contract), "claim");
   assert.equal(await b.head(), pushed, "once the fetch works, the lane starts from the pushed branch");
+});
+
+test("claim: a ticket's first claim works where git speaks another language (#108)", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  const a = await w.lane("agent-a");
+  // lanes tells "origin has no such branch" from a failure by git's English words. Apple's git and
+  // many CI images carry no translations, so this git stands in for one that does: it says those
+  // words in German, as git's po/de.po has them, unless it is asked for the C locale.
+  const real = (await a.git("--exec-path")).trim();
+  const bin = join(w.root, "translated");
+  await mkdir(bin);
+  await writeFile(
+    join(bin, "git"),
+    `#!/bin/sh
+if [ "$LC_ALL" = C ]; then exec "${real}/git" "$@"; fi
+err=$(mktemp)
+"${real}/git" "$@" 2>"$err"
+code=$?
+sed "s/couldn't find remote ref \\(.*\\)/Konnte Remote-Referenz \\1 nicht finden./" "$err" >&2
+rm -f "$err"
+exit $code
+`,
+  );
+  await chmod(join(bin, "git"), 0o755);
+  w.env["PATH"] = `${bin}${delimiter}${w.env["PATH"] ?? process.env["PATH"] ?? ""}`;
+  const missing = await a.gitRun("fetch", "origin", "refs/heads/no-such-branch");
+  assert.match(missing.stderr, /Konnte Remote-Referenz refs\/heads\/no-such-branch nicht finden/, "the stand-in translates");
+
+  expectOk(await a.lanes("claim", T.contract), "claim");
+  assert.equal(await a.branch(), BRANCH[T.contract]);
 });
