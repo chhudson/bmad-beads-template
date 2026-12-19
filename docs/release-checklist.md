@@ -203,6 +203,22 @@ owner's to do; agents prepare and report.
     installs it, `bmad-lanes --version` printed 1.2.1 and `lanes capabilities` listed contract 1's
     nine verbs. Its GitHub release, "bmad-lanes 1.2.1", has been marked Latest since 15:21 UTC.
 
+    Done for 1.2.2 on 2026-12-19 (UTC), carrying four fixes from the v1.x backlog (#108 to #111) and
+    a README note (#116): `protect` keeps the checks main requires, the gate says merge, the
+    `bmad-build` rule stops when heartbeat fails, and `land` and `claim` read origin's copy of the
+    branch as `sync` does. Pull request #118 held them and the version, and merged at 02:44 UTC as
+    ad63b8c. Its security review ran after the merge and found nothing of high or medium severity,
+    but a regression: with a git that translates its messages, a ticket's first claim failed as
+    `unreachable`. #119 fixed that before any tag; its squash merge, f810b79, at 03:14 UTC, is the
+    release commit. Step 7 changed nothing. On #119's head, 227909b, the suite ran 166 tests, 164
+    passing, none failing, 2 todo, and the typecheck passed; f810b79 has the same files. CI's push
+    run on main (run 50436385567) passed on its first attempt. `bmad-lanes--v1.2.2` and
+    `lanes--v1.2.2` are annotated tags on f810b79. npm's sign-in had lapsed, and `npm whoami`
+    showed it (401) before the publish. 1.2.2 was published at 04:15:03 UTC, with `gitHead` f810b79
+    and 55 files, as `latest`. Installed the way the gate installs it, `bmad-lanes --version`
+    printed 1.2.2 and `lanes capabilities` listed contract 1's nine verbs. Its GitHub release,
+    "bmad-lanes 1.2.2", has been marked Latest since 04:15 UTC.
+
 ## After the first release
 
 11. Release v0.5.2 on the `v0` branch (ADR 0004). Its release commit is prepared on the local branch
