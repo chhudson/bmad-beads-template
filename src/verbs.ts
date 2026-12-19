@@ -7,6 +7,7 @@ import { realpathSync } from "node:fs";
 import { containers, hasInitiative, LANDED_STATUSES, next, outputFolder, resolveInitiative, status as bmadStatus, treeAt, type Row } from "./bmad.ts";
 import {
   claimRef,
+  fetchOrigin,
   history,
   isLive,
   MAIN,
@@ -257,10 +258,12 @@ export async function claim(
       title: row.title,
       ...(takeover ? { from: takeover.from } : {}),
     };
+    // Where the lane starts, read before the claim is written: a fetch that fails takes nothing.
+    const from = (await branchOnOrigin(lane, rec.branch, `${NS}/start`)) ?? main;
     const sha = await write(lane, ref, cur?.sha ?? null, rec);
     if (sha === "rejected") continue; // someone moved the ref first: read it again
     await setMine(lane, sha);
-    await switchTo(lane, rec.branch, main);
+    await switchTo(lane, rec.branch, from);
     const claimed = view(rec, false, now);
     if (!claimed) throw new Failed("error", "a new claim has no view");
     return { ok: true, verb: "claim", claim: claimed, lane: { id: lane.id, port: rec.port }, takeover };
@@ -290,17 +293,26 @@ function samePath(a: string, b: string): boolean {
 }
 
 /**
- * Puts the lane on its claim's branch: from the branch on origin if a previous lane pushed it,
- * else from main. A worktree of this clone that still has the branch checked out belongs to a
- * lane whose claim was just taken over; it is detached first, keeping its HEAD and its files.
+ * The commit origin's copy of `branch` is at, fetched through `as`, a ref of this worktree's that
+ * is removed again; undefined when origin has no such branch. Any other failure throws
+ * (`fetchOrigin`): 1.2.1 read every failure as "not on origin" (#108).
  */
-async function switchTo(lane: Lane, branch: string, main: string): Promise<void> {
-  const head = `refs/heads/${branch}`;
-  const start = `${NS}/start`;
-  const fetched = await lane.git.run(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "origin", `+${head}:${start}`]);
-  const from = fetched.code === 0 ? await lane.git.out(["rev-parse", start]) : main;
-  await lane.git.run(["update-ref", "-d", start]);
+async function branchOnOrigin(lane: Lane, branch: string, as: string): Promise<string | undefined> {
+  try {
+    const got = await fetchOrigin(lane, [`+refs/heads/${branch}:${as}`]);
+    return got.missing === undefined ? await lane.git.out(["rev-parse", "--verify", `${as}^{commit}`]) : undefined;
+  } finally {
+    await lane.git.run(["update-ref", "-d", as]);
+  }
+}
 
+/**
+ * Puts the lane on its claim's branch, starting from `from`: the branch on origin if a previous
+ * lane pushed it, else main. A worktree of this clone that still has the branch checked out belongs
+ * to a lane whose claim was just taken over; it is detached first, keeping its HEAD and its files.
+ */
+async function switchTo(lane: Lane, branch: string, from: string): Promise<void> {
+  const head = `refs/heads/${branch}`;
   await lane.git.run(["worktree", "prune"]);
   for (const wt of await worktrees(lane)) {
     if (wt.branch === head && !samePath(wt.path, lane.top)) await new Git(wt.path).out(["checkout", "--quiet", "--detach"]);
@@ -339,16 +351,28 @@ export async function release(cwd: string): Promise<ReleaseOutput> {
 }
 
 /**
+ * How a branch takes in a base that has moved on: a merge, never a rebase. A lane that has landed
+ * once has pushed its branch, and `land` pushes without force, so a rebased branch's next push is a
+ * non-fast-forward (#109). `land`'s advice and the gate's say it in these words.
+ */
+function mergeIn(base: string): string {
+  return `merge it in (\`git fetch origin ${base}\`, then \`git merge origin/${base}\`)`;
+}
+
+/** Whether origin's copy of `branch` has commits this lane's HEAD lacks. */
+async function originAhead(lane: Lane, branch: string): Promise<boolean> {
+  const theirs = await branchOnOrigin(lane, branch, `${NS}/land/origin-branch`);
+  return theirs !== undefined && !(await lane.git.test(["merge-base", "--is-ancestor", theirs, "HEAD"]));
+}
+
+/**
  * What a lane whose branch is behind main should do. If origin's copy of the branch has commits
  * the lane lacks, such as the merge of main the host's "Update branch" makes, the lane takes them
  * first: merging main locally as well would make the next push a non-fast-forward.
  */
 async function behindAdvice(lane: Lane, branch: string): Promise<string> {
-  const theirs = `${NS}/land/origin-branch`;
-  const fetched = await lane.git.run(["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "origin", `+refs/heads/${branch}:${theirs}`]);
-  const ahead = fetched.code === 0 && !(await lane.git.test(["merge-base", "--is-ancestor", theirs, "HEAD"]));
-  await lane.git.run(["update-ref", "-d", theirs]);
-  const merge = "merge it in (`git fetch origin main`, then `git merge origin/main`)";
+  const ahead = await originAhead(lane, branch);
+  const merge = mergeIn(MAIN);
   return ahead
     ? `${branch} is behind main, and origin's copy of the branch has commits this lane lacks, such as a merge of main from the host's "Update branch". Take them first (\`git pull --no-rebase origin ${branch}\`), and if main is still missing, ${merge}. Then rerun the tests and land again. Nothing was pushed`
     : `${branch} is behind main, which has moved on since the branch was cut: ${merge}, rerun the tests and land again. Nothing was pushed`;
@@ -369,8 +393,15 @@ export async function land(cwd: string): Promise<LandOutput> {
   }
   const pushed = await lane.git.run(["push", "--quiet", "origin", `HEAD:refs/heads/${mine.branch}`]);
   if (pushed.code !== 0) {
-    const why = firstLine(pushed.stderr);
-    throw new Failed(/rejected|non-fast-forward|fetch first/i.test(pushed.stderr) ? "error" : "unreachable", `cannot push ${mine.branch}: ${why}`);
+    const rejected = /rejected|non-fast-forward|fetch first/i.test(pushed.stderr);
+    if (rejected && (await originAhead(lane, mine.branch))) {
+      throw new Failed(
+        "error",
+        `cannot push ${mine.branch}: origin's copy of the branch has commits this lane lacks, such as a suggestion committed from the pull request's page. Take them first (\`git pull --no-rebase origin ${mine.branch}\`), rerun the tests and land again. Nothing was pushed`,
+      );
+    }
+    const why = firstLine(pushed.stderr.replace(/^To .*\n/m, ""));
+    throw new Failed(rejected ? "error" : "unreachable", `cannot push ${mine.branch}: ${why}`);
   }
   const head = await lane.git.out(["rev-parse", "HEAD"]);
   // The pull request goes up for review before the claim says so: if the host refuses, the
@@ -513,7 +544,7 @@ export async function gate(cwd: string, opts: { branch: string; base?: string | 
   checks.push({
     name: "up-to-date",
     ok: upToDate,
-    detail: upToDate ? `contains ${baseName}` : `${baseName} has moved on: merge or rebase it in`,
+    detail: upToDate ? `contains ${baseName}` : `${baseName} has moved on: ${mergeIn(baseName)}, rerun the tests and land again`,
   });
 
   if (checks.every((x) => x.ok)) return { ok: true, verb: "gate", ticket, checks };

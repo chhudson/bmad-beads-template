@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { boundChecks, mainRuleset, parseRemote, plan } from "../src/github.ts";
+import { boundChecks, mainRuleset, parseRemote, plan, requiredContexts } from "../src/github.ts";
 import { FakeGitHub } from "./support/fake-github.ts";
 import { BRANCH, T } from "./support/fixture.ts";
 import { expectFailure, expectOk, expectRefused } from "./support/lanes.ts";
@@ -116,6 +116,10 @@ test("github ruleset: a binding the ruleset has is kept, all of a check's apps, 
   assert.deepEqual([...kept], [["tests", [15368, 4242]]]);
   assert.deepEqual(boundChecks(null), new Map());
   assert.deepEqual(boundChecks({ rules: "not a list" }), new Map());
+  // Every check the ruleset requires, bound or not, once each and in its order: a rerun keeps them (#110).
+  assert.deepEqual(requiredContexts(got), ["tests", "lint", "odd", "float"]);
+  assert.deepEqual(requiredContexts(null), []);
+  assert.deepEqual(requiredContexts({ rules: [{ type: "required_status_checks", parameters: { required_status_checks: [{ context: "" }, { context: 7 }, null] } }] }), []);
 
   const ruleset = mainRuleset(
     { checks: [{ context: "ticket gate", appId: 15368, rebind: true }, { context: "tests", appId: 99 }, { context: "lint" }, { context: "new", appId: 15368 }] },

@@ -288,6 +288,26 @@ export function boundChecks(ruleset: unknown): Map<string, number[]> {
 }
 
 /**
+ * The names of the checks a ruleset as GitHub returns it requires, in its order, each once. A
+ * rerun of `protect` keeps them all (#110).
+ */
+export function requiredContexts(ruleset: unknown): string[] {
+  const names: string[] = [];
+  const rules = (ruleset as { rules?: unknown } | null)?.rules;
+  if (!Array.isArray(rules)) return names;
+  for (const rule of rules) {
+    const r = rule as { type?: unknown; parameters?: { required_status_checks?: unknown } } | null;
+    const checks = r?.type === "required_status_checks" ? r.parameters?.required_status_checks : undefined;
+    if (!Array.isArray(checks)) continue;
+    for (const check of checks) {
+      const context = (check as { context?: unknown } | null)?.context;
+      if (typeof context === "string" && context !== "" && !names.includes(context)) names.push(context);
+    }
+  }
+  return names;
+}
+
+/**
  * The ruleset protecting main: pull requests required with no approvals (tier 1's honour system;
  * an author cannot approve their own), the checks passing on a branch that is up to date with
  * main (strict), main not deletable, and nobody, admins included, able to bypass it.
@@ -334,23 +354,31 @@ export function mainRuleset(rules: MainRules, kept: ReadonlyMap<string, readonly
 }
 
 /**
- * Creates the main ruleset, or updates the one bmad-lanes made before, keeping the apps its checks
- * are bound to (`mainRuleset`). Returns its web address.
+ * Creates the main ruleset, or updates the one bmad-lanes made before. An update keeps every check
+ * the ruleset requires, in its order, with the apps it is bound to (`mainRuleset`), and adds the
+ * checks `rules` names that it lacks: a rerun never drops a required check (#110). Returns the
+ * ruleset's web address and the names of the checks it now requires.
  */
-export async function putMainRuleset(gh: GitHub, rules: MainRules): Promise<{ created: boolean; url: string }> {
+export async function putMainRuleset(gh: GitHub, rules: MainRules): Promise<{ created: boolean; url: string; checks: string[] }> {
   const base = `${gh.api}/repos/${gh.owner}/${gh.repo}/rulesets`;
   const list = await call(gh, "GET", `${base}?includes_parents=false&per_page=100`);
   if (!Array.isArray(list)) throw new Failed("error", "GitHub's ruleset list was not a list");
   const mine = list.find((r) => (r as { name?: unknown } | null)?.name === RULESET_NAME) as { id?: unknown } | undefined;
   // The list does not carry a ruleset's rules: the ruleset itself does.
-  const kept = typeof mine?.id === "number" ? boundChecks(await call(gh, "GET", `${base}/${mine.id}`)) : new Map<string, number[]>();
-  const body = mainRuleset(rules, kept);
+  const got: unknown = typeof mine?.id === "number" ? await call(gh, "GET", `${base}/${mine.id}`) : undefined;
+  const named = new Map(rules.checks.map((c) => [c.context, c]));
+  const had = requiredContexts(got);
+  const checks = [
+    ...had.map((context) => named.get(context) ?? { context }),
+    ...rules.checks.filter((c) => !had.includes(c.context)),
+  ];
+  const body = mainRuleset({ checks }, boundChecks(got));
   const saved = (typeof mine?.id === "number"
     ? await call(gh, "PUT", `${base}/${mine.id}`, body)
     : await call(gh, "POST", base, body)) as { id?: unknown; _links?: { html?: { href?: unknown } | null } } | null;
   const href = saved?._links?.html?.href;
   const url = typeof href === "string" ? href : `${base}/${String(saved?.id ?? "?")}`;
-  return { created: typeof mine?.id !== "number", url };
+  return { created: typeof mine?.id !== "number", url, checks: checks.map((c) => c.context) };
 }
 
 export async function openPull(

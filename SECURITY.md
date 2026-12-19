@@ -39,10 +39,12 @@ ruleset on GitHub, named `bmad-lanes: main`, and changes no other setting. In it
 check is bound to the GitHub Actions app, so only the gate's own workflow job satisfies it, not a
 commit status anyone with push access posts under that name. A check you add with
 `--require-check` is bound to the Actions app too when a job of a workflow on main that runs on
-`pull_request` reports it, and one from another CI accepts any source. A rerun keeps every
-binding the ruleset already has, such as one you made in GitHub's settings, and changes only the
-gate's. A binding stops a commit status, not the pull request's own workflows: a `pull_request`
-workflow runs the branch's copy, which can report a check under any name (below).
+`pull_request` reports it, and one from another CI accepts any source. A rerun keeps every check
+the ruleset requires and every binding it has, such as one you made in GitHub's settings: it adds
+the checks you name, changes only the gate's binding, and drops nothing. To drop a check, remove it
+from the ruleset in GitHub's settings. A binding stops a commit status, not the pull request's own
+workflows: a `pull_request` workflow runs the branch's copy, which can report a check under any
+name (below).
 
 ## What `bmad-lanes start` runs
 
