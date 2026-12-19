@@ -1,8 +1,8 @@
 # Agent operating protocol: bmad-lanes v1
 
 This repository builds bmad-lanes: coordination for several people and coding agents building from
-one BMAD 7 plan, 2 to 4 lanes at a time. It is released from `main`, first as 1.0.0 on 2026-12-15. The
-design is [ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md), accepted 2026-12-15. Read it
+one BMAD 7 plan, 2 to 4 lanes at a time. It is released from `main`, first as 1.0.0 on 2026-12-15.
+The design is [ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md), accepted 2026-12-15. Read it
 before changing anything. A change that contradicts it needs a new ADR, not a quiet edit.
 
 v0.x (BMAD 6 and beads) lives on the `v0` branch and takes fixes only. Nothing from v0 is
@@ -20,8 +20,8 @@ provider must pass. Weakening a test to make it pass is a design change: say so,
 ## What is built
 
 The `lanes` command (`src/`) passes the suite: claims, readiness, status, events and the ticket
-gate, in plain git. On GitHub, `land` opens or readies the lane's pull
-request, and the open pull request list ends a `landing` claim whose pull request closed (ADR 0003).
+gate, in plain git. On GitHub, `land` opens or readies the lane's pull request, and the open pull
+request list ends a `landing` claim whose pull request closed (ADR 0003).
 `npx bmad-lanes install` writes into a project the gate's workflow, `.lanes/lanes`, a pre-push
 guard, and sections of AGENTS.md, BMAD's `rules.toml` (so the build skills claim, renew and land),
 `.gitattributes` and `.gitignore`. `bmad-lanes protect` makes the gate a required check on main,
