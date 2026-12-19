@@ -27,8 +27,8 @@ export const LANDED_STATUSES: ReadonlySet<string> = new Set(["built", "done"]);
 
 export interface Row {
   ref: string;
-  /** The ticket's id within its epic, when it has one. */
-  id: number | null;
+  /** The ticket's id within its epic, when it has one: a number, or a string such as `2a`. */
+  id: number | string | null;
   epic: string;
   title: string;
   status: string;
@@ -36,8 +36,8 @@ export interface Row {
   plan_checkpoint: boolean;
   done_checkpoint: boolean;
   /**
-   * On a blocked row, its unmet prerequisites as the plan writes `after`: a number is the id of a
-   * ticket in the same epic, a string a ref into another epic or an epic's folder.
+   * On a blocked row, its unmet prerequisites as the plan writes `after`: the bare id of a ticket in
+   * the same epic (`2`, `"2a"`), a ref into another epic, or an epic's folder.
    */
   waitingOn: Array<string | number>;
 }
@@ -80,7 +80,7 @@ function row(x: unknown, path: string): Row {
   const ref = o["ref"];
   if (typeof ref !== "string" && typeof ref !== "number") changed(`${path}.ref`, "a string", ref);
   const id = o["id"];
-  if (id !== undefined && id !== null && typeof id !== "number") changed(`${path}.id`, "a number or null", id);
+  if (id !== undefined && id !== null && typeof id !== "number" && typeof id !== "string") changed(`${path}.id`, "a number, a string or null", id);
   return {
     ref: String(ref),
     id: id ?? null,

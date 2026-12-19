@@ -13,7 +13,7 @@ import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { BRANCH, T } from "../support/fixture.ts";
+import { BRANCH, INITIATIVE, T } from "../support/fixture.ts";
 import { expectOk, expectRefused, explain } from "../support/lanes.ts";
 import { sleep } from "../support/proc.ts";
 import { claimOf, failing } from "../support/views.ts";
@@ -66,6 +66,56 @@ test("gate: a folder of the plan that holds its own file but is no ticket contai
   const built = expectOk(await w.gate(BRANCH[T.totals]), "gate");
   assert.equal(built.ticket?.ticket, T.totals, "the initiative's tickets are still found");
   assert.deepEqual(failing(built.checks), []);
+});
+
+test("ids with a letter: a plan BMAD migrated from v6, with a story 2.2a, is read, claimed, waited on and landed like any other", TIMEOUT, async (t) => {
+  const w = await World.create();
+  t.after(() => w.dispose());
+  // BMAD 7's `bmad migrate method` keeps a v6 story's letter: Story 2.6a becomes `id = "6a"`
+  // (migration-1.toml, "The ticket tree"). On the first project with such ids every pull request's
+  // gate failed, also on one that carried no ticket (2026-12-19).
+  const toml = `_bmad-output/${INITIATIVE}/tickets/epic-cart/tickets/tickets.toml`;
+  const o = w.owner;
+  await o.write(toml, `${await o.read(toml)}
+[[entry]]
+id = "2a"
+type = "story"
+title = "Cart badge colours"
+
+[[entry]]
+id = 3
+type = "story"
+title = "Cart summary"
+after = ["2a"]
+`);
+  await o.commitAll("Plan 2.2a, and 2.3 after it");
+  await o.git("push", "-q", "--no-verify", "origin", "main");
+
+  const docs = await w.machine("docs");
+  await docs.git("switch", "-q", "-c", "docs/readme");
+  await docs.write("README.md", "# Shop\n");
+  await docs.commitAll("Add a README");
+  await docs.push();
+  const plain = expectOk(await w.gate("docs/readme"), "gate");
+  assert.equal(plain.ticket, null);
+  assert.deepEqual(failing(plain.checks), []);
+
+  const a = await w.lane("agent-a");
+  const before = expectOk(await a.lanes("ready"), "ready");
+  assert.ok(before.ready.some((r) => r.ticket === "2.2a"), "2.2a is ready");
+  assert.deepEqual(before.blocked.find((b) => b.ticket === "2.3")?.waiting_on, ["2.2a"], "a prerequisite in the same epic is named by its ref");
+
+  const claim = expectOk(await a.lanes("claim", "2.2a"), "claim");
+  assert.equal(claim.claim.branch, "epic-cart/2a-cart-badge-colours");
+  await a.build("2.2a", { "app/badge.ts": 'export const badge = "red";\n' });
+  await a.push();
+  const gate = expectOk(await w.gate("epic-cart/2a-cart-badge-colours"), "gate");
+  assert.equal(gate.ticket?.ticket, "2.2a");
+  assert.deepEqual(failing(gate.checks), []);
+
+  await w.merge("epic-cart/2a-cart-badge-colours");
+  const after = expectOk(await a.lanes("ready"), "ready");
+  assert.ok(after.ready.some((r) => r.ticket === "2.3"), "2.3 is ready once 2.2a has landed");
 });
 
 test("gate: a story that is not built yet fails, and passes once it is", TIMEOUT, async (t) => {
