@@ -79,6 +79,12 @@ There a command that needs a host other than GitHub, npm or PyPI fails: add the 
 `sandbox.network.allowedDomains` in your own Claude user settings, since a project's
 `.claude/settings.json` cannot widen the policy.
 
+A lane has one port. A tool that also opens a second, fixed port still clashes when two lanes run it
+at once, so move that port or turn it off in a lane. The Cloudflare Vite plugin is one: it opens a
+debugging inspector on port 9229 by default, under `vite preview` as well as `vite dev`, and
+end-to-end tests in two lanes at once failed on it with `EADDRINUSE 127.0.0.1:9229`. Its
+`inspectorPort` option moves the inspector or disables it.
+
 `start` needs the project on bmad-lanes 1.1.0 or later. It runs on macOS and Linux, and on Windows
 inside WSL2. Each lane draws on your Claude plan's usage, and lanes on one account share its usage
 windows.
