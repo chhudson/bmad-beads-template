@@ -14,8 +14,12 @@ export class Git {
     this.cwd = cwd;
   }
 
+  /**
+   * Runs git in the C locale, whatever the person's own: lanes tells some failures apart by git's
+   * words, such as a branch origin does not have, and git translates them (#108).
+   */
   run(args: readonly string[], opts: GitOptions = {}): Promise<RunResult> {
-    const env = opts.env ? { ...process.env, ...opts.env } : process.env;
+    const env = { ...process.env, ...opts.env, LC_ALL: "C" };
     return run("git", args, { cwd: this.cwd, env, ...(opts.input === undefined ? {} : { input: opts.input }) });
   }
 
