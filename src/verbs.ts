@@ -76,10 +76,11 @@ function toTicket(initiative: string, r: Row): Ticket {
  * A blocked ticket, with BMAD's `waiting_on` named by the refs the contract uses (ADR 0005). BMAD
  * writes a prerequisite in the same epic by its bare id, as the plan writes `after`; that id is
  * looked up among the rows `tickets.py next` returned, by their own `epic` and `id`. Refs into
- * other epics and epic folders are already in the contract's form.
+ * other epics and epic folders are already in the contract's form; no bare id looks like either,
+ * since BMAD's ids are letters and digits only.
  */
 function toBlocked(initiative: string, r: Row, rows: readonly Row[]): BlockedTicket {
-  const waiting_on = r.waitingOn.map((w) => (typeof w === "string" ? w : (rows.find((x) => x.epic === r.epic && x.id === w)?.ref ?? String(w))));
+  const waiting_on = r.waitingOn.map((w) => rows.find((x) => x.epic === r.epic && x.id === w)?.ref ?? String(w));
   return { ...toTicket(initiative, r), waiting_on };
 }
 

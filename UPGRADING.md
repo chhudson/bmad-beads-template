@@ -266,8 +266,10 @@ Push the branch and open its pull request. The ticket gate fails on this one pul
 the same "BMAD 7 is not installed" message: the gate reads the plan with BMAD's code from `main`,
 and `main` has none yet. Nothing requires the check yet, so the owner merges as usual. In
 bmad-lanes 1.1.1 and earlier the gate went on failing every later pull request, on the
-migration's own folder, `_bmad-output/migration-v6-v7/`. 1.1.2 fixed that: if step 7 installed an
-earlier release, run `npx bmad-lanes update` on the branch before you push.
+migration's own folder, `_bmad-output/migration-v6-v7/`, which 1.1.2 fixed. In 1.2.2 and earlier it
+failed on every pull request of a project whose plan has a story number with a letter (2.6a), which
+the migration keeps; 1.2.3 fixed that. If step 7 installed an earlier release, run
+`npx bmad-lanes update` on the branch before you push.
 
 Once the workflow is on main, make the gate a required check, with your own checks beside it:
 
