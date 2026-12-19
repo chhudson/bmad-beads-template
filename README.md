@@ -14,8 +14,9 @@ project.
 
 **Status: released** as the npm package `bmad-lanes`; 1.0.0 came out on 2026-12-15. In a BMAD 7
 project's checkout, `npx bmad-lanes install` writes the files it owns, and `npx bmad-lanes --help`
-lists the other commands. The design is [ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md); the
-plan and its progress are in [issue #87](https://github.com/chhudson/bmad-lanes/issues/87).
+lists the other commands. The [releases](https://github.com/chhudson/bmad-lanes/releases) say what
+changed in each version. The design is [ADR 0001](docs/adr/0001-bmad-lanes-v1-architecture.md), and
+what is left to do is in the [issues](https://github.com/chhudson/bmad-lanes/issues).
 
 ## Setting up a project
 
